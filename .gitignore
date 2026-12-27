@@ -38,3 +38,12 @@
 !weights/*.gz
 
 /src/test/*.png
+
+__pycache__/
+*.pyc
+*.deb
+*.app/
+*.icns
+.DS_Store
+/ui-language.txt
+/ui-language.txt.*

@@ -60,7 +60,14 @@ impl Caption {
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let root = env::current_exe()?.parent().unwrap().join("models");
+    let exe = env::current_exe()?;
+    let bin = exe.parent().ok_or("executable path")?;
+    // Keep resources out of the signed MacOS code directory in an app bundle.
+    let root = if cfg!(target_os = "macos") && bin.ends_with("Contents/MacOS") {
+        bin.parent().ok_or("bundle path")?.join("Resources/models")
+    } else {
+        bin.join("models")
+    };
     let read = |name: &str| fs::read(root.join(name));
     let mut m = Models::load(Files {
         asr: &read("en-ru-uk.tzf")?,
