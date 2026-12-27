@@ -1,0 +1,78 @@
+name: Windows · public ZIP v2.2.0
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+    - name: Fetch public release without GitHub credentials
+      shell: powershell
+      run: |
+        $ErrorActionPreference='Stop'
+        $ProgressPreference='SilentlyContinue'
+        $url='https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.2.0/Rech-2.2.0-win-x64.zip'
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile app.zip
+        if((Get-FileHash app.zip).Hash -ne '1c9274296a607120e0919a22626e12c8f2799b7862b82cf847148a006bf83cff'){throw 'ZIP mismatch'}
+        if(Test-Path "$env:APPDATA\Telegram Desktop"){throw 'Expected a clean Windows profile'}
+        Expand-Archive -LiteralPath app.zip -DestinationPath unpacked
+        'Public ZIP verified; no Telegram Desktop profile present.'
+    - name: Exercise installer file verification and run tray process
+      shell: powershell
+      run: |
+        $ErrorActionPreference='Stop'
+        $source=(Resolve-Path .\unpacked).Path
+        $dest=(New-Item .\sandbox -ItemType Directory).FullName
+        $asm=[Reflection.Assembly]::LoadFrom((Join-Path $source Setup.exe))
+        $install=$asm.GetType('Installer',$true).GetMethod('InstallFiles',[Reflection.BindingFlags]'Static,Public,NonPublic')
+        $install.Invoke($null,@($source,$dest))
+        if(@(Get-ChildItem .\sandbox\Rech -Recurse -File).Count -ne 11){throw 'Wrong number of installed files'}
+        Remove-Item -Recurse .\unpacked\models
+        $p=Start-Process .\sandbox\Rech\Rech.exe -ArgumentList '--tray' -PassThru
+        try {
+          Start-Sleep 4
+          if($p.HasExited -or !(Test-Path .\sandbox\Rech\vault) -or (Test-Path .\sandbox\Rech\last-error.txt)){throw 'Tray startup failed'}
+          'Verified 11 files, started app, created empty vault.'
+        } finally { if(!$p.HasExited){$p.Kill()} }
+    - name: Load all models and transcribe a synthetic phrase when SAPI is available
+      shell: powershell
+      run: |
+        $ErrorActionPreference='Stop'
+        $audio=[byte[]]::new(48000)
+        $speech=$false
+        try {
+          Add-Type -AssemblyName System.Speech
+          $s=New-Object System.Speech.Synthesis.SpeechSynthesizer
+          $fmt=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono)
+          $mem=New-Object System.IO.MemoryStream
+          $s.SetOutputToAudioStream($mem,$fmt)
+          $s.Speak('Hello, this is a test of offline speech recognition.')
+          $s.Dispose()
+          $audio=$mem.ToArray()
+          $speech=$true
+        }catch {Write-Warning 'SAPI unavailable; checking model load and silence only.'}
+        $p=New-Object System.Diagnostics.Process
+        $p.StartInfo.FileName=(Resolve-Path .\sandbox\Rech\rech-asr.exe).Path
+        $p.StartInfo.UseShellExecute=$false
+        $p.StartInfo.RedirectStandardInput=$true
+        $p.StartInfo.RedirectStandardOutput=$true
+        $p.StartInfo.Arguments='live en'
+        if(!$p.Start()){throw 'Cannot launch decoder'}
+        $reader=[IO.BinaryReader]::new($p.StandardOutput.BaseStream)
+        $writer=[IO.BinaryWriter]::new($p.StandardInput.BaseStream)
+        for($pos=0;;$pos+=$n){
+          $n=[Math]::Min(3200,$audio.Length-$pos)
+          $writer.Write([int]$n)
+          if($n){$writer.Write($audio,$pos,$n)}
+          $writer.Flush()
+          $len=$reader.ReadInt32()
+          if($len -gt 65536 -or $len -lt -1){throw 'Invalid response'}
+          $text=''
+          if($len -gt 0){$text=[Text.Encoding]::UTF8.GetString($reader.ReadBytes($len))}
+          if(!$n){break}
+        }
+        if(!$p.WaitForExit(20000) -or $p.ExitCode -ne 0){throw 'Decoder did not exit successfully'}
+        if($speech -and $text -notmatch 'test|speech|recognition'){throw 'Speech not recognized'}
+        if(!$speech -and $text){throw 'Unexpected text for silence'}
+        "Models loaded. Synthetic voice = $speech; result = $text"
