@@ -23,7 +23,7 @@ Hold a key, speak and release. Rech transcribes **Russian, English and Ukrainian
 
 ## Dictate without losing a draft
 
-1. Put the caret in an editable field. Hold your shortcut until the waveform appears. Speak, then release all keys. The recognition language can be fixed or **Auto** among the three supported languages.
+1. Put the caret in an editable field. Hold your shortcut until the waveform appears. Speak, then release all keys. The recognition language can be fixed or **Auto** among the three supported languages. Short Russian and Ukrainian phrases can be confused in Auto; prefer a fixed language when possible.
 2. Rech tries to insert into the original field. A changed focus, an unsupported editor or a secure field can block insertion. **Check history before recording again.** The app never presses Send. Manual copy uses the system clipboard.
 3. Open **History → Settings**. Pick a shortcut, dark (default) or light theme, and the interface language. Windows supports Caps Lock, F8, F9, Ctrl + F8 and Ctrl + Space. Available shortcuts differ by OS. The UI language follows the system by default (Russian for `ru uk be kk ky uz hy az tg tk`, English otherwise). It does not select your speech language.
 
