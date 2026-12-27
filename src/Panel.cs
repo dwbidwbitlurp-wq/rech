@@ -218,7 +218,11 @@ internal sealed class Strip : Form {
         g.Restore(state);g.Flush();
     }
     public Bitmap Render(string words,string label,string time,bool busy,bool backup,int peak,bool restart=false){
-        BaseLayer(words,label);Wave(busy,peak);return (Bitmap)surface.Clone();
+        BaseLayer(words,label);Wave(busy,peak);
+        // A regular Clone can keep a reference to the shared DIB after resize.
+        var copy=new Bitmap(surface.Width,surface.Height,PixelFormat.Format32bppPArgb);
+        using(var g=Graphics.FromImage(copy)){g.CompositingMode=CompositingMode.SourceCopy;g.DrawImageUnscaled(surface,0,0);}
+        return copy;
     }
     FrameClock clock;
     Take active;
