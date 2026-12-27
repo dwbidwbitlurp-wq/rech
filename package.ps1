@@ -38,7 +38,7 @@ $csc="$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if($LASTEXITCODE){throw 'Installer test build failed'}
 & .\setup\TestInstall.exe $dir
 if($LASTEXITCODE){throw 'Installer test failed'}
-$asset='Rech-2.3.0-win-x64.zip'
+$asset='Rech-2.3.1-win-x64.zip'
 $out=Join-Path $dest $asset
 if(Test-Path $out){throw 'Archive already exists.'}
 # Forward slashes also allow inspecting this Windows package from other systems.

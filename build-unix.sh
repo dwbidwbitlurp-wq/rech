@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 cd "$(dirname "$0")"
-version=2.3.0
+version=2.3.1
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p dist "$stage/models"

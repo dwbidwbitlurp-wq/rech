@@ -11,7 +11,7 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyVersion("2.3.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.3.1.0")]
 
 #if CHECK_ONLY
 // Compile the entire installer without release binaries. These are never valid hashes.
@@ -98,7 +98,7 @@ internal sealed class Setup : Form
         Controls.Add(language);
         location = Caption("", 30, 85, 450, 28, Soft);
         description = Caption("", 30, 122, 240, 30, Ink);
-        Caption("2.3.0  ·  Windows x64", 272, 122, 204, 30, Soft).TextAlign = ContentAlignment.MiddleRight;
+        Caption("2.3.1  ·  Windows x64", 272, 122, 204, 30, Soft).TextAlign = ContentAlignment.MiddleRight;
         source = Caption("", 30, 157, 446, 40, Soft);
         source.BackColor = PanelColor;
         automatic = new CheckBox { Bounds = new Rectangle(31, 213, 446, 32), FlatStyle = FlatStyle.Flat, TabIndex = 1 };

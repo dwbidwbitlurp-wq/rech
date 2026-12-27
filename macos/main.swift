@@ -84,6 +84,7 @@ private func selfTest(_ args: [String]) throws {
     defer { try? fm.removeItem(at: root) }
     InterfaceLanguage.selfTest()
     Settings.selfTest()
+    Login.selfTest()
     Hotkeys.selfTest()
     try Store.selfTest()
     precondition(Wave.level(Data([0, 0])) == 0 && Wave.level(Data([0, 128])) == 1)
@@ -422,10 +423,12 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
     private var manual = false, paused = false, finishing = false, quitting = false, installed = false
     private var deadline = Date.distantFuture
     private var message = { L10n.opening }
+    private var loginError = false
     private var canConfigure: Bool { take == nil && !finishing && !quitting }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Settings.theme.apply()
+        do { try Login.initialize() } catch { loginError = true }
         menu.autoenablesItems = false
         menu.delegate = self
         item.menu = menu
@@ -494,22 +497,18 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         _ = add(L10n.pause, #selector(togglePause), checked: paused)
         menu.addItem(.separator())
         _ = add(L10n.permissions, #selector(permissions), enabled: canConfigure)
-        let status = SMAppService.mainApp.status
-        let login = status == .requiresApproval ? L10n.approval : L10n.login
-        _ = add(login, #selector(toggleLogin), enabled: canConfigure, checked: status == .enabled)
+        if loginError { _ = add(L10n.loginFailed, nil) }
+        if SMAppService.mainApp.status == .requiresApproval {
+            _ = add(L10n.approval, #selector(toggleLogin), enabled: canConfigure)
+        }
         menu.addItem(.separator())
         add(L10n.quit, #selector(quit)).keyEquivalent = "q"
     }
     @objc private func toggleLogin() {
         guard canConfigure else { return }
-        let service = SMAppService.mainApp
-        do {
-            switch service.status {
-            case .enabled: try service.unregister()
-            case .requiresApproval: SMAppService.openSystemSettingsLoginItems()
-            default: try service.register()
-            }
-        } catch { message = { L10n.loginFailed }; icon() }
+        do { try Login.toggle(); loginError = false }
+        catch { loginError = true }
+        icon()
     }
     @objc private func permissions() {
         guard canConfigure else { return }
@@ -517,7 +516,14 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         if canConfigure { install() }
     }
     private func settingsMenu() -> NSMenu {
-        Settings.menu(target: self, action: #selector(chooseSetting(_:)))
+        let list = Settings.menu(target: self, action: #selector(chooseSetting(_:)))
+        list.addItem(.separator())
+        let status = SMAppService.mainApp.status
+        let entry = list.addItem(withTitle: status == .requiresApproval ? L10n.approval : L10n.login,
+                                 action: #selector(toggleLogin), keyEquivalent: "")
+        entry.target = self
+        entry.state = status == .enabled ? .on : .off
+        return list
     }
     @objc private func showSettings(_ sender: NSButton) {
         guard canConfigure else { return }

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 using Timer=System.Windows.Forms.Timer;
 [assembly:System.Reflection.AssemblyProduct("Речь / Rech")]
 [assembly:System.Reflection.AssemblyDescription("Локальная диктовка / Local dictation")]
-[assembly:System.Reflection.AssemblyVersion("2.3.0.0")]
+[assembly:System.Reflection.AssemblyVersion("2.3.1.0")]
 namespace Rech {
 internal static class Program {
     [STAThread] static int Main(string[] args) {
