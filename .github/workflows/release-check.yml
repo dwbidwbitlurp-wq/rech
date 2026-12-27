@@ -52,6 +52,10 @@ jobs:
           $audio=$mem.ToArray()
           $speech=$true
         }catch {Write-Warning 'SAPI unavailable; checking model load and silence only.'}
+        # Windows PowerShell may initialize a child's stdin writer with a UTF-8 byte order mark. The ASR protocol is binary.
+        [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+        if($audio.Length % 2 -ne 0){throw 'Expected PCM16 audio'}
+        Write-Output ("Test fixture: {0} bytes; input preamble length: {1}" -f $audio.Length,[Console]::InputEncoding.GetPreamble().Length)
         $p=New-Object System.Diagnostics.Process
         $p.StartInfo.FileName=(Resolve-Path .\sandbox\Rech\rech-asr.exe).Path
         $p.StartInfo.UseShellExecute=$false
@@ -61,10 +65,10 @@ jobs:
         if(!$p.Start()){throw 'Cannot launch decoder'}
         $reader=[IO.BinaryReader]::new($p.StandardOutput.BaseStream)
         $writer=[IO.BinaryWriter]::new($p.StandardInput.BaseStream)
-        for($pos=0;;$pos+=$n){
+        for($pos=0;$pos -le $audio.Length;$pos+=$n){
           $n=[Math]::Min(3200,$audio.Length-$pos)
           $writer.Write([int]$n)
-          if($n){$writer.Write($audio,$pos,$n)}
+          if($n){$writer.Write([byte[]]$audio,[int]$pos,[int]$n)}
           $writer.Flush()
           $len=$reader.ReadInt32()
           if($len -gt 65536 -or $len -lt -1){throw 'Invalid response'}
