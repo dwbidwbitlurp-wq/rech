@@ -1,4 +1,4 @@
-name: Windows · public ZIP v2.3.0
+name: Windows · public ZIP v2.3.1
 on:
   workflow_dispatch:
 permissions: {}
@@ -12,9 +12,9 @@ jobs:
       run: |
         $ErrorActionPreference='Stop'
         $ProgressPreference='SilentlyContinue'
-        $url='https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-win-x64.zip'
+        $url='https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.1/Rech-2.3.1-win-x64.zip'
         Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile app.zip
-        if((Get-FileHash app.zip).Hash -ne '2cc5d7bbcd08ab34d6764627d7dc60a25e81f333b6574ce2adbc21fa8617c294'){throw 'ZIP mismatch'}
+        if((Get-FileHash app.zip).Hash -ne 'bf98f1e749a4b22859acef2ae6e1a7d0620a35b1c58f6f9436202a447f8bc415'){throw 'ZIP mismatch'}
         if(Test-Path "$env:APPDATA\Telegram Desktop"){throw 'Expected a clean Windows profile'}
         Expand-Archive -LiteralPath app.zip -DestinationPath unpacked
         'Public ZIP verified; no Telegram Desktop profile present.'

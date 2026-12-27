@@ -5,7 +5,7 @@
 В новом локальном каталоге после получения исходников и установки инструментов (команды для cmd.exe):
 
 ```bat
-git clone --branch v2.3.0 --depth 1 https://github.com/dwbidwbitlurp-wq/rech.git
+git clone --branch v2.3.1 --depth 1 https://github.com/dwbidwbitlurp-wq/rech.git
 cd rech
 build.cmd
 ```
@@ -23,18 +23,18 @@ bench.cmd
 
 ## Updating Windows
 
-**EN.** The installer deliberately refuses to overwrite an existing profile. Exit Rech from the tray, make a private local backup of the app directory, and verify and extract the new ZIP. Keep `vault/`, settings and login configuration. When upgrading **2.2.0 to 2.3.0**, copy `Rech.exe`, `rech-asr.exe`, the two `.ico` files, both help files and the bundled licenses into the existing folder. Model hashes are unchanged. Do not run `Setup.exe` over the existing profile or copy history into another Windows account. Start `Rech.exe` again.
+**EN.** The installer deliberately refuses to overwrite an existing profile. Exit Rech from the tray, make a private local backup of the app directory, and verify and extract the new ZIP. Keep `vault/`, settings and login configuration. When upgrading **2.2.0 or 2.3.0 to 2.3.1**, copy `Rech.exe`, `rech-asr.exe`, the two `.ico` files, both help files and the bundled licenses into the existing folder. Model hashes are unchanged. Do not run `Setup.exe` over the existing profile or copy history into another Windows account. Start `Rech.exe` again.
 
-**RU.** Установщик намеренно не заменяет существующий профиль. Закройте «Речь» через трей. Сделайте локальную резервную копию каталога в личной папке. Сверьте SHA-256 и распакуйте ZIP. При переходе **с 2.2.0 на 2.3.0** замените в папке программы `Rech.exe`, `rech-asr.exe`, обе иконки `.ico`, обе инструкции и лицензии. Модели не менялись. Сохраните `vault/`, настройки и текущий автозапуск. Не переносите историю под другую учётную запись. Запустите `Rech.exe`.
+**RU.** Установщик намеренно не заменяет существующий профиль. Закройте «Речь» через трей. Сделайте локальную резервную копию каталога в личной папке. Сверьте SHA-256 и распакуйте ZIP. При переходе **с 2.2.0 или 2.3.0 на 2.3.1** замените в папке программы `Rech.exe`, `rech-asr.exe`, обе иконки `.ico`, обе инструкции и лицензии. Модели не менялись. Сохраните `vault/`, настройки и текущий автозапуск. Не переносите историю под другую учётную запись. Запустите `Rech.exe`.
 
 ## Build from source · Сборка
 
-Use a clean checkout of `v2.3.0`. Windows x64 needs .NET Framework 4.8, PowerShell 5.1, the MSVC C++ tools, Windows SDK and Rust stable with edition 2024. Run `build.cmd`; `verify.cmd` also requires Microsoft Irina Desktop for the synthetic Russian fixture. `bench.cmd` repeats the local benchmark. `src\test\compile.cmd Looks` renders the Windows screenshots without the user's history.
+Use a clean checkout of `v2.3.1`. Windows x64 needs .NET Framework 4.8, PowerShell 5.1, the MSVC C++ tools, Windows SDK and Rust stable with edition 2024. Run `build.cmd`; `verify.cmd` also requires Microsoft Irina Desktop for the synthetic Russian fixture. `bench.cmd` repeats the local benchmark. `src\test\compile.cmd Looks` renders the Windows screenshots without the user's history.
 
 On Ubuntu x64 use Rust stable, GCC, `gzip`, `dpkg-deb`, `shasum` and Bash. On a Mac use Rust stable, Xcode command-line tools and Bash. Native builds only. / Для Linux и Mac собирайте в родной системе с установленным Rust и инструментами сборки. Команда ниже создаёт `.deb` или ZIP с `.app` в `dist/`.
 
 ```sh
-git clone --branch v2.3.0 --depth 1 https://github.com/dwbidwbitlurp-wq/rech.git
+git clone --branch v2.3.1 --depth 1 https://github.com/dwbidwbitlurp-wq/rech.git
 cd rech
 bash build-unix.sh
 ```

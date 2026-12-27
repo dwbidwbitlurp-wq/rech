@@ -1,6 +1,6 @@
 # Rech · Offline dictation
 
-**English** · [Русский](README.ru.md)　|　[Download 2.3.0](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.0) · [Checksums](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/SHA256SUMS.txt) · [Test results](docs/testing.md)
+**English** · [Русский](README.ru.md)　|　[Download 2.3.1](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.1) · [Checksums](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.1/SHA256SUMS.txt) · [Test results](docs/testing.md)
 
 ![Rech for Windows: live caption, history and settings. Example text only.](docs/cover-en.png)
 
@@ -10,16 +10,20 @@ Hold a key, speak and release. Rech transcribes **Russian, English and Ukrainian
 
 | Platform | Download | Controls |
 | :-- | :-- | :-- |
-| Windows 10/11 x64 | [ZIP · 36.8 MB](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-win-x64.zip) | Hold Caps Lock; tap to toggle case. Ctrl + Caps Lock opens history. |
-| Ubuntu 22.04+ x64 | [DEB · 36.7 MB](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-linux-amd64.deb) | X11: hold Caps Lock, fallback F8/F9. Wayland: manual recording and copy. |
-| macOS 13+ · Apple Silicon | [ZIP · arm64](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-macos-arm64.zip) | Menu bar, F8 or physical Caps Lock when supported. |
-| macOS 13+ · Intel | [ZIP · x86_64](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-macos-x86_64.zip) | Same; some keyboards need Fn + F8. |
+| Windows 10/11 x64 | [ZIP · 36.8 MB](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.1/Rech-2.3.1-win-x64.zip) | Hold Caps Lock; tap to toggle case. Ctrl + Caps Lock opens history. |
+| Ubuntu 22.04+ x64 | [DEB · 36.7 MB](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.1/Rech-2.3.1-linux-amd64.deb) | X11: hold Caps Lock, fallback F8/F9. Wayland: manual recording and copy. |
+| macOS 13+ · Apple Silicon | [ZIP · arm64](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.1/Rech-2.3.1-macos-arm64.zip) | Menu bar, F8 or physical Caps Lock when supported. |
+| macOS 13+ · Intel | [ZIP · x86_64](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.1/Rech-2.3.1-macos-x86_64.zip) | Same; some keyboards need Fn + F8. |
 
-**Windows.** Extract everything and run `Setup.exe` as a regular user. Choose Start at login. For portable use, run `Rech.exe` from a private writable folder. Windows builds are unsigned. [Updating an existing installation](docs/build.md#updating-windows).
+### Start at login
 
-**Linux.** From the download folder run `sudo apt install ./Rech-2.3.0-linux-amd64.deb`, then launch **Rech** from the app menu as your regular user. Installing system dependencies may need internet. Use PulseAudio or PipeWire with Pulse support. A Secret Service keyring enables encrypted history. Without it you can opt into a temporary three-item session. Enable **Start at login** in Settings. Minimize the window to keep running; closing it exits.
+**On by default for new installations.** Change it in **History → Settings → Start at login** (Mac: **Open at Login**). This starts Rech when you sign in, not before login. The microphone stays off until you dictate. Updating does not reset your choice.
 
-**Mac.** Extract `Rech.app`, move it to Applications and launch it. The bundle is ad-hoc signed, **not notarized**. Check the SHA-256 first. If Gatekeeper blocks it, review the specific app in Privacy & Security; do not disable system protection. Grant microphone access to record. Input Monitoring and Accessibility are optional for shortcuts and insertion. Enable login start in the menu bar. [Platform limits and tests](docs/testing.md).
+**Windows.** Extract everything and run `Setup.exe` as a regular user. Setup preselects start at sign-in. Portable copies do not register themselves. For portable use, run `Rech.exe` from a private writable folder. Windows builds are unsigned. [Updating an existing installation](docs/build.md#updating-windows).
+
+**Linux.** From the download folder run `sudo apt install ./Rech-2.3.1-linux-amd64.deb`, then launch **Rech** from the app menu as your regular user. Installing system dependencies may need internet. Use PulseAudio or PipeWire with Pulse support. A Secret Service keyring enables encrypted history. Without it you can opt into a temporary three-item session. First launch sets up a per-user XDG entry. Sign-in starts Rech without displaying history. Reopen it from the app menu. Background startup needs an available keyring; if locked, unlock it and launch Rech. Wayland still requires manual recording. Minimize the window to keep running; closing it exits.
+
+**Mac.** Extract `Rech.app`, move it to Applications and launch it. The bundle is ad-hoc signed, **not notarized**. Check the SHA-256 first. If Gatekeeper blocks it, review the specific app in Privacy & Security; do not disable system protection. Grant microphone access to record. Input Monitoring and Accessibility are optional for shortcuts and insertion. On first launch from Applications, Rech registers a login item. If asked, approve it in System Settings → General → Login Items. [Platform limits and tests](docs/testing.md).
 
 ## Dictate without losing a draft
 
@@ -35,6 +39,6 @@ Hold a key, speak and release. Rech transcribes **Russian, English and Ukrainian
 
 **Local history:** up to 50 items total, drafts included, up to 30 days. Retry audio expires after 72 hours or earlier under the audio budget (about 268 MB). Rech periodically prunes data; a crash can lose the newest unwritten portion. Windows uses DPAPI, macOS uses Keychain and Linux uses Secret Service. This does not protect against a compromised user session. [Privacy and retention](SECURITY.md).
 
-**On one Windows PC:** about **46 MB** resident at idle and **110–111 MB** typical during an 11.82-second synthetic dictation, including the decoder; peak **125 MB**. These are not Mac or Linux estimates. [Method and raw measurements](docs/testing.md).
+**Windows measurements (2.3.0, one PC):** about **46 MB** resident at idle and **110–111 MB** typical during an 11.82-second synthetic dictation, including the decoder; peak **125 MB**. These are not Mac or Linux estimates. [Method and raw measurements](docs/testing.md).
 
 [Build from source](docs/build.md) · [GPL-3.0-or-later](LICENSE) · [Third-party code and models](THIRD_PARTY_NOTICES.md) · [Report an issue without private audio](https://github.com/dwbidwbitlurp-wq/rech/issues)

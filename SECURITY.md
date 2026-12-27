@@ -17,10 +17,10 @@
 
 ## Проверка архива
 
-Скачайте архив и `SHA256SUMS.txt` из [релиза](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.0). Для проверки в PowerShell из папки загрузки:
+Скачайте архив и `SHA256SUMS.txt` из [релиза](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.1). Для проверки в PowerShell из папки загрузки:
 
 ```powershell
-(Get-FileHash .\Rech-2.3.0-win-x64.zip -Algorithm SHA256).Hash
+(Get-FileHash .\Rech-2.3.1-win-x64.zip -Algorithm SHA256).Hash
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -30,7 +30,7 @@ Get-Content .\SHA256SUMS.txt
 
 ## Linux и macOS
 
-Linux: `~/.local/share/rech` (или `$XDG_DATA_HOME/rech`), SQLite, шифрование текста и аудио AES-GCM, ключ в Secret Service. Без связки ключей резервный режим только по явному выбору: три записи в памяти, без восстановления после выхода. В X11 используются захваты выбранных сочетаний и AT-SPI для вставки. В Wayland — ручной запуск и копирование. Не выдавайте программе права root и доступ к `/dev/input`.
+Linux: `~/.local/share/rech` (или `$XDG_DATA_HOME/rech`), SQLite, шифрование текста и аудио AES-GCM, ключ в Secret Service. Без связки ключей резервный режим только по явному выбору: три записи в памяти, без восстановления после выхода. В X11 используются захваты выбранных сочетаний и AT-SPI для вставки. В Wayland — запись кнопкой и ручное копирование. Не выдавайте программе права root и доступ к `/dev/input`.
 
 macOS: `~/Library/Application Support/org.rechdictation.desktop/Journal`, шифрование AES-GCM, ключ в Keychain. Приложение использует микрофон, для глобальных клавиш и вставки нужны соответствующие разрешения системы. Доступ к вводу — чувствительное разрешение, оно не требуется для записи через меню. Подпись ad-hoc не удостоверяет издателя; нотариальной проверки Apple нет.
 
@@ -40,4 +40,10 @@ The app runs local inference. Its speech pipeline does not upload recordings or 
 
 Windows stores encrypted text and audio using current-user DPAPI under `vault/` next to `Rech.exe`. Linux uses AES-GCM and Secret Service in `$XDG_DATA_HOME/rech` (default `~/.local/share/rech`). macOS uses AES-GCM and Keychain in `~/Library/Application Support/org.rechdictation.desktop/Journal`. Memory-only Linux mode is explicit and temporary. File sizes, timestamps, settings and some metadata are visible. A process running as you can potentially access decrypted data. Keep these directories off shared or synchronized storage. Lost keys, a full disk, locked files or sudden power loss can prevent recovery or timely cleanup. Deletion is not secure erasure. There has been no independent security audit.
 
-Compare SHA-256 against [the release](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.0): `sha256sum Rech-*.deb` on Linux, `shasum -a 256 Rech-*.zip` on macOS or `Get-FileHash` in PowerShell. These hashes do not replace a trusted publisher signature. Windows builds are unsigned; Mac builds are ad-hoc signed and not notarized. Never disable system protections. Do not include private recordings, history, keys or screenshots of personal messages in reports.
+Compare SHA-256 against [the release](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.1): `sha256sum Rech-*.deb` on Linux, `shasum -a 256 Rech-*.zip` on macOS or `Get-FileHash` in PowerShell. These hashes do not replace a trusted publisher signature. Windows builds are unsigned; Mac builds are ad-hoc signed and not notarized. Never disable system protections. Do not include private recordings, history, keys or screenshots of personal messages in reports.
+
+## Start at login / Запуск при входе
+
+On new installations, Rech uses a per-user task or Startup shortcut (Windows Setup), `SMAppService.mainApp` from Applications (macOS), or `$XDG_CONFIG_HOME/autostart/rech.desktop` (default `~/.config/autostart/rech.desktop`, Linux). No system service or background recording. Turn it off in History → Settings before removing or moving the app. System policy or a locked keyring can prevent startup.
+
+При новой установке используются задание или ярлык текущего пользователя в Windows, штатные объекты входа macOS или файл XDG в Linux. Системная служба не устанавливается, фоновая запись не начинается. Перед удалением или переносом отключите «Запускать при входе» в настройках. Системные ограничения и заблокированная связка ключей могут помешать запуску.
