@@ -1,0 +1,43 @@
+name: Stage verified 2.3.1 packages
+on: workflow_dispatch
+permissions: {}
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && github.repository == 'dwbidwbitlurp-wq/rech'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check artifacts against local SHA256SUMS and upload only missing draft files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=dwbidwbitlurp-wq/rech
+          release="repos/$repo/releases/499609378"
+          check_draft() {
+            gh api "$release" | jq -e '.draft and .tag_name == "v2.3.1"' >/dev/null
+          }
+          check_draft
+          # No checkout, secret files, user-supplied paths, or executing any artifact.
+          while read -r id sum file; do
+            gh api "repos/$repo/actions/artifacts/$id/zip" > bundle.zip
+            unzip -p bundle.zip "$file" > "$file"
+            echo "$sum  $file" | sha256sum -c -
+            check_draft
+            asset=$(gh api "$release/assets" | jq -c --arg n "$file" '.[] | select(.name==$n)')
+            if [[ -n $asset ]]; then
+              test "$(jq -r .state <<< "$asset")" = uploaded
+              test "$(jq -r .digest <<< "$asset")" = "sha256:$sum"
+              continue
+            fi
+            gh release upload v2.3.1 "$file" -R "$repo"
+            gh api "$release/assets" | jq -e --arg n "$file" --arg d "sha256:$sum" 'any(.[]; .name==$n and .state=="uploaded" and .digest==$d)'
+          done <<'ASSETS'
+          17979882548 bf98f1e749a4b22859acef2ae6e1a7d0620a35b1c58f6f9436202a447f8bc415 Rech-2.3.1-win-x64.zip
+          17979588716 5e937df354347f8a07f47a43670a04bd720bee130898abe6e86b43b3b9068ff7 Rech-2.3.1-linux-amd64.deb
+          17980056674 fa5b63c87fbbb74db3c5025df97f4fd572694290d174f3ae9f196e1b57396f3d Rech-2.3.1-macos-arm64.zip
+          17979524401 e0630570bacaa0681b20b0ea3a7d1dc1b461397601ad5211f115ce3283892658 Rech-2.3.1-macos-x86_64.zip
+          ASSETS
