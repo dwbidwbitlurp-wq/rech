@@ -34,6 +34,15 @@ static class Looks {
                 Theme.Light=false;
             }
             using(var s=new Strip()){
+                using(var wave=s.Render("","","",false,false,4300))
+                using(var check=s.Render("",Ui.Checking,"",true,false,0))
+                using(var caption=s.Render(new string('щ',96)+" ✨ שלום ✓","","",false,false,3600))
+                using(var notice=s.RenderNote(Ui.Retrying,false)){
+                    if(check.Height!=wave.Height||caption.Height!=wave.Height||notice.Height!=wave.Height)
+                        throw new Exception("HUD height changed");
+                    check.Save(Path.Combine(test,"checking-"+code+".png"));
+                    Console.WriteLine("OK: "+code+" HUD height with margins = "+wave.Height+" across 4 states");
+                }
                 int[] peaks={300,400,1300,400,6500,1860,500,1300,6000,1900,10500,1150,400,4500,1600,1300,9000,500,700,400};
                 foreach(var p in peaks){s.Render("","","00:00",false,false,p).Dispose();System.Threading.Thread.Sleep(15);}
                 using(var b=s.Render("","","00:05",false,false,4400))b.Save(Path.Combine(test,"compact.png"));

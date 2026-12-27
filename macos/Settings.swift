@@ -7,7 +7,7 @@ enum Settings {
 
         init(saved: String?) { self = Theme(rawValue: saved ?? "") ?? .dark }
 
-        @MainActor func apply() {
+        func apply() {
             NSApp.appearance = NSAppearance(named: self == .dark ? .darkAqua : .aqua)
         }
     }
@@ -58,7 +58,7 @@ enum Settings {
 
     // A submenu can have only one parent. Build both entry points from the
     // current selections and translations, not a cached set of menu items.
-    @MainActor static func menu(target: AnyObject, action: Selector) -> NSMenu {
+    static func menu(target: AnyObject, action: Selector) -> NSMenu {
         let menu = NSMenu(title: L10n.settings)
         menu.autoenablesItems = false
         func group(_ title: String, _ selected: Choice, _ choices: [(String, Choice)]) {

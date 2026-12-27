@@ -79,7 +79,7 @@ jobs:
       run: |
         set -euo pipefail
         sudo apt-get -q update
-        sudo apt-get -qy install ./dist/*.deb xvfb xauth espeak-ng sox pulseaudio dbus-x11
+        sudo apt-get -qy install ./dist/*.deb xvfb xauth espeak-ng sox pulseaudio dbus-x11 at-spi2-core libatk-bridge2.0-0
         (cd /usr/lib/rech && sha256sum -c models.sha256)
         sha256sum dist/*.deb
         espeak-ng -v en-us -s 150 -w en.wav 'Hello, this is a test of offline speech recognition.'

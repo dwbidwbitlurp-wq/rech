@@ -24,7 +24,7 @@ final class Wave: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
-    static func level(_ data: Data) -> CGFloat {
+    nonisolated static func level(_ data: Data) -> CGFloat {
         let peak = data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Int in
             var highest = 0
             for i in stride(from: 0, to: bytes.count - 1, by: 16) {
