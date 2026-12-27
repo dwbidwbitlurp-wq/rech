@@ -19,7 +19,7 @@ final class Mic {
             onError(message)
         }
         guard Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") != nil else {
-            session.fail("В приложении нет NSMicrophoneUsageDescription")
+            session.fail(L10n.missingUsage)
             return
         }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -29,11 +29,11 @@ final class Mic {
             AVCaptureDevice.requestAccess(for: .audio) { [weak self, weak session] allowed in
                 DispatchQueue.main.async {
                     guard let self = self, let session = session, self.current === session else { return }
-                    if allowed { session.begin() } else { session.fail("Нет доступа к микрофону") }
+                    if allowed { session.begin() } else { session.fail(L10n.micDenied) }
                 }
             }
         default:
-            session.fail("Разрешите доступ к микрофону в настройках конфиденциальности macOS")
+            session.fail(L10n.micPermission)
         }
     }
 
@@ -72,7 +72,7 @@ private final class Capture {
 
     func begin() {
         guard AVCaptureDevice.default(for: .audio) != nil else {
-            fail("Микрофон не найден")
+            fail(L10n.micMissing)
             return
         }
         let audio = AVAudioEngine()
@@ -83,14 +83,14 @@ private final class Capture {
               let destination = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000,
                                               channels: 1, interleaved: false),
               let resampler = AVAudioConverter(from: source, to: destination) else {
-            fail("Недоступен формат микрофона")
+            fail(L10n.micFormat)
             return
         }
         engine = audio
         converter = resampler
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
                                                           object: audio, queue: nil) { [weak self] _ in
-            self?.fail("Изменилось аудиоустройство, запись прервана")
+            self?.fail(L10n.deviceChanged)
         }
         gate.lock()
         lastPacket = ProcessInfo.processInfo.systemUptime
@@ -102,7 +102,7 @@ private final class Capture {
         do {
             try audio.start()
         } catch {
-            fail("Не удалось запустить микрофон: \(error.localizedDescription)")
+            fail("\(L10n.micStartFailed): \(error.localizedDescription)")
             return
         }
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -111,7 +111,7 @@ private final class Capture {
             let gap = ProcessInfo.processInfo.systemUptime - self.lastPacket
             self.gate.unlock()
             if gap > 2.5 || self.engine?.isRunning != true {
-                self.fail("Пропал поток данных микрофона")
+                self.fail(L10n.streamLost)
             }
         }
         watchdog = timer
@@ -128,7 +128,7 @@ private final class Capture {
         guard pending < 32, let copy = AVAudioPCMBuffer(pcmFormat: buffer.format,
                                                        frameCapacity: buffer.frameLength) else {
             accepting = false
-            fail("Переполнение очереди микрофона")
+            fail(L10n.queueFull)
             return
         }
         copy.frameLength = buffer.frameLength
@@ -138,7 +138,7 @@ private final class Capture {
             guard i < dst.count, src[i].mDataByteSize == dst[i].mDataByteSize,
                   let from = src[i].mData, let to = dst[i].mData else {
                 accepting = false
-                fail("Некорректный буфер микрофона")
+                fail(L10n.invalidBuffer)
                 return
             }
             memcpy(to, from, Int(src[i].mDataByteSize))
@@ -148,7 +148,7 @@ private final class Capture {
         worker.async { [self] in
             autoreleasepool {
                 if let expected = nextSample, let actual = sample, expected != actual {
-                    if !broken { fail("Обрыв записи микрофона") }
+                    if !broken { fail(L10n.interrupted) }
                     broken = true
                 }
                 nextSample = sample.map { $0 + Int64(copy.frameLength) }
@@ -168,7 +168,7 @@ private final class Capture {
         guard input == nil || converter.inputFormat.isEqual(input?.format),
               let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: 4096) else {
             broken = true
-            fail("Изменился формат аудио")
+            fail(L10n.formatChanged)
             return
         }
         var supplied = false
@@ -184,7 +184,7 @@ private final class Capture {
             }
             if status == .error || (status == .haveData && output.frameLength == 0) {
                 broken = true
-                fail(issue?.localizedDescription ?? "Ошибка преобразования аудио")
+                fail(L10n.conversionFailed + (issue.map { ": \($0.localizedDescription)" } ?? ""))
                 return
             }
             if output.frameLength > 0, let samples = output.int16ChannelData {
@@ -251,7 +251,7 @@ private struct Hold {
 }
 
 final class Hotkeys {
-    static var label: String { "Удерживать F8 (или Fn+F8) · Esc — отмена · ⇧F8 — история" }
+    static var label: String { L10n.hotkeys }
     private static let key = CGKeyCode(kVK_F8)
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -539,7 +539,7 @@ final class Target {
 }
 
 #if RECH_HOTKEY_TESTS
-// swiftc -swift-version 5 -parse-as-library -D RECH_HOTKEY_TESTS AudioHotkeys.swift -o hotkey-tests
+// swiftc -swift-version 5 -parse-as-library -D RECH_HOTKEY_TESTS Localization.swift AudioHotkeys.swift -o hotkey-tests
 private extension Capture {
     // In-memory stereo Float32 only. No engine, device, or permission request.
     static func testConversion() {

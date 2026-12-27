@@ -43,3 +43,24 @@ jobs:
         if-no-files-found: error
         compression-level: 0
         retention-days: 5
+  windows:
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+    - name: Build offline, verify installers, run localization and field checks
+      shell: cmd
+      run: |
+        call build.cmd || exit /b 1
+        call src\test\compile.cmd Localization || exit /b 1
+        call src\test\compile.cmd NativeTest || exit /b 1
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: windows
+        path: dist/*.zip
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 5

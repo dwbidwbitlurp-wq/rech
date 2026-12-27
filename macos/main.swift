@@ -82,6 +82,8 @@ private func selfTest(_ args: [String]) throws {
     let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: root) }
+    InterfaceLanguage.selfTest()
+    Hotkeys.selfTest()
     try Store.selfTest()
     let store = try Store(temporary: root)
     let sample = try Data(contentsOf: URL(fileURLWithPath: args[2]))
@@ -121,7 +123,7 @@ private final class Take {
 
     private func disconnected() {
         decoder = nil
-        DispatchQueue.main.async { [display] in display("Сбой распознавания") }
+        DispatchQueue.main.async { [display] in display(L10n.recognitionFailed) }
     }
 
     private func flush() {
@@ -215,7 +217,7 @@ private final class Strip {
         view.layer?.cornerRadius = 11
         view.layer?.backgroundColor = NSColor(srgbRed: 0.094, green: 0.098, blue: 0.11, alpha: 1).cgColor
         let wave = NSImageView(frame: NSRect(x: 10, y: 8, width: 26, height: 24))
-        wave.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Речь")
+        wave.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: L10n.appName)
         wave.contentTintColor = .white
         wave.imageScaling = .scaleProportionallyUpOrDown
         view.addSubview(wave)
@@ -257,7 +259,7 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     init(_ store: Store) {
         self.store = store
         super.init()
-        window.title = "Речь · История"
+        window.title = L10n.historyTitle
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 520, height: 340)
         window.center()
@@ -288,9 +290,9 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
             scroll.hasVerticalScroller = true
             scroll.borderType = .bezelBorder
         }
-        for (button, title, action) in [(copyButton, "Копировать", #selector(copyText)),
-                                        (retryButton, "Распознать снова", #selector(retry)),
-                                        (deleteButton, "Удалить", #selector(deleteEntry))] {
+        for (button, title, action) in [(copyButton, L10n.copy, #selector(copyText)),
+                                        (retryButton, L10n.retry, #selector(retry)),
+                                        (deleteButton, L10n.delete, #selector(deleteEntry))] {
             button.title = title
             button.bezelStyle = .rounded
             button.target = self
@@ -344,15 +346,14 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let e = entries[row]
         let date = DateFormatter.localizedString(from: e.date, dateStyle: .short, timeStyle: .short)
-        let status = ["draft": "Черновик", "recording": "Запись", "failed": "Сбой"][e.status] ?? ""
-        let label = NSTextField(labelWithString: "\(date)   \(status)   \(e.text.prefix(120))")
+        let label = NSTextField(labelWithString: "\(date)   \(e.statusTitle)   \(e.text.prefix(120))")
         label.lineBreakMode = .byTruncatingTail
         return label
     }
     func tableViewSelectionDidChange(_ notification: Notification) { update() }
     private func update() {
         detail.string = selected?.text ?? ""
-        note.stringValue = busy ? "Обработка…" : (entries.isEmpty ? "История пуста" : "Записей: \(entries.count)")
+        note.stringValue = busy ? L10n.processing : (entries.isEmpty ? L10n.emptyHistory : L10n.entryCount(entries.count))
         copyButton.isEnabled = selected?.text.isEmpty == false
         retryButton.isEnabled = !recording && !busy && selected?.hasAudio == true && selected?.status != "recording"
         deleteButton.isEnabled = !recording && !busy && selected != nil && selected?.status != "recording"
@@ -360,14 +361,14 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     @objc private func copyText() {
         guard let e = selected else { return }
         NSPasteboard.general.clearContents()
-        note.stringValue = NSPasteboard.general.setString(e.text, forType: .string) ? "Скопировано" : "Ошибка копирования"
+        note.stringValue = NSPasteboard.general.setString(e.text, forType: .string) ? L10n.copied : L10n.copyFailed
     }
     @objc private func deleteEntry() {
         guard let e = selected else { return }
         let alert = NSAlert()
-        alert.messageText = "Удалить текст и звук?"
-        alert.addButton(withTitle: "Удалить")
-        alert.addButton(withTitle: "Отмена")
+        alert.messageText = L10n.confirmDelete
+        alert.addButton(withTitle: L10n.delete)
+        alert.addButton(withTitle: L10n.cancel)
         if alert.runModal() == .alertFirstButtonReturn, !recording { performWork { try $0.delete(e.id) } }
     }
     @objc private func retry() {
@@ -392,7 +393,7 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
             DispatchQueue.main.async { [self] in
                 busy = false
                 if success { table.deselectAll(nil); reload() }
-                else { update(); note.stringValue = "Не удалось обработать запись" }
+                else { update(); note.stringValue = L10n.processingFailed }
             }
         }
     }
@@ -405,8 +406,9 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
     private var take: Take?, target: Target?, timer: Timer?
     private var manual = false, paused = false, finishing = false, quitting = false, installed = false
     private var deadline = Date.distantFuture
-    private var message = "Открываю историю…"
-    private let languages = [("ru", "Русский"), ("en", "English"), ("uk", "Українська"), ("auto", "Автоматически")]
+    private var message = L10n.opening
+    private let languages = [("ru", L10n.russian), ("en", L10n.english),
+                             ("uk", L10n.ukrainian), ("auto", L10n.automatic)]
     private var language = "ru"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -426,14 +428,14 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             let opened = try? Store()
             DispatchQueue.main.async { [self] in
                 guard let opened = opened else {
-                    message = "История недоступна · проверьте Связку ключей"
+                    message = L10n.unavailable
                     icon()
                     return
                 }
                 store = opened
                 history = History(opened)
                 history?.language = language
-                message = "Готово"
+                message = L10n.ready
                 install()
                 icon()
             }
@@ -442,11 +444,11 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     private func icon() {
         let symbol = take == nil ? (paused ? "pause.circle" : "waveform") : "record.circle.fill"
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Речь")
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: L10n.appName)
         image?.isTemplate = true
         item.button?.image = image
         item.button?.contentTintColor = take == nil ? nil : .systemRed
-        item.button?.toolTip = "Речь · \(message)"
+        item.button?.toolTip = "\(L10n.appName) · \(message)"
     }
     private func install() {
         keys.uninstall()
@@ -468,11 +470,11 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             return entry
         }
         _ = add(message, nil)
-        _ = add(Hotkeys.label + (installed ? "" : " · выкл."), nil)
+        _ = add(Hotkeys.label + (installed ? "" : " · \(L10n.off)"), nil)
         menu.addItem(.separator())
-        _ = add(take == nil ? "Начать диктовку" : "Остановить диктовку", #selector(toggle),
+        _ = add(take == nil ? L10n.start : L10n.stop, #selector(toggle),
                 enabled: !paused && !finishing && store != nil && history?.busy == false)
-        _ = add("История…", #selector(openHistory), enabled: history != nil)
+        _ = add(L10n.history, #selector(openHistory), enabled: history != nil)
         let sub = NSMenu()
         for (code, name) in languages {
             let option = sub.addItem(withTitle: name, action: #selector(choose(_:)), keyEquivalent: "")
@@ -480,17 +482,29 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             option.representedObject = code
             option.state = code == language ? .on : .off
         }
-        let lang = add("Язык · \(language.uppercased())", nil)
+        let mode = language == "auto" ? L10n.automatic : language.uppercased()
+        let lang = add("\(L10n.dictationLanguage) · \(mode)", nil)
         lang.submenu = sub
         lang.isEnabled = take == nil
-        _ = add("Пауза", #selector(togglePause), checked: paused)
+        let uiMenu = NSMenu()
+        let selected = InterfaceLanguage.selection
+        for choice in InterfaceLanguage.allCases {
+            let option = uiMenu.addItem(withTitle: choice.title, action: #selector(chooseInterface(_:)), keyEquivalent: "")
+            option.target = self
+            option.representedObject = choice.rawValue
+            option.state = choice == selected ? .on : .off
+        }
+        let ui = add(L10n.interfaceLanguage, nil)
+        ui.submenu = uiMenu
+        ui.isEnabled = take == nil
+        _ = add(L10n.pause, #selector(togglePause), checked: paused)
         menu.addItem(.separator())
-        _ = add("Разрешения клавиатуры и вставки…", #selector(permissions), enabled: take == nil)
+        _ = add(L10n.permissions, #selector(permissions), enabled: take == nil)
         let status = SMAppService.mainApp.status
-        let login = status == .requiresApproval ? "Автозапуск · нужно одобрение" : "Запускать при входе"
+        let login = status == .requiresApproval ? L10n.approval : L10n.login
         _ = add(login, #selector(toggleLogin), checked: status == .enabled)
         menu.addItem(.separator())
-        add("Выйти из «Речь»", #selector(quit)).keyEquivalent = "q"
+        add(L10n.quit, #selector(quit)).keyEquivalent = "q"
     }
     @objc private func toggleLogin() {
         let service = SMAppService.mainApp
@@ -500,7 +514,7 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             case .requiresApproval: SMAppService.openSystemSettingsLoginItems()
             default: try service.register()
             }
-        } catch { message = "Не удалось изменить автозапуск"; icon() }
+        } catch { message = L10n.loginFailed; icon() }
     }
     @objc private func permissions() { Hotkeys.requestPermissions(); install() }
     @objc private func choose(_ sender: NSMenuItem) {
@@ -508,6 +522,17 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         language = code
         history?.language = code
         UserDefaults.standard.set(code, forKey: "language")
+    }
+    @objc private func chooseInterface(_ sender: NSMenuItem) {
+        guard let code = sender.representedObject as? String,
+              let choice = InterfaceLanguage(rawValue: code), choice != InterfaceLanguage.selection else { return }
+        InterfaceLanguage.selection = choice
+        guard choice.resolved != InterfaceLanguage.current else { return }
+        let alert = NSAlert()
+        alert.messageText = L10n.restart
+        alert.informativeText = L10n.unchanged
+        alert.addButton(withTitle: L10n.ok)
+        alert.runModal()
     }
     @objc private func openHistory() { history?.show() }
     @objc private func togglePause() {
@@ -531,7 +556,7 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             self?.hud.label.stringValue = String(text.suffix(160))
         }
         take = session
-        message = "Диктовка"
+        message = L10n.dictating
         icon()
         hud.show()
         deadline = Date().addingTimeInterval(1800)
@@ -555,7 +580,7 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         if draft { target = nil }
         guard !finishing else { return }
         finishing = true
-        message = "Завершение…"
+        message = L10n.finishing
         mic.stop()
         session.end(draft: draft) { [weak self] text, complete, saved in
             guard let self = self else { return }
@@ -563,11 +588,11 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             self.timer = nil
             self.hud.hide()
             if let reason = reason { self.message = reason }
-            else if !saved { self.message = "Ошибка сохранения" }
-            else if draft { self.message = "Черновик в истории" }
-            else if !complete { self.message = "Нет результата · повторите в истории" }
-            else if text.utf16.count <= 8000, self.target?.insert(text) == true { self.message = "Вставлено" }
-            else { self.message = "Текст в истории" }
+            else if !saved { self.message = L10n.saveFailed }
+            else if draft { self.message = L10n.draftSaved }
+            else if !complete { self.message = L10n.noResult }
+            else if text.utf16.count <= 8000, self.target?.insert(text) == true { self.message = L10n.inserted }
+            else { self.message = L10n.textSaved }
             self.target = nil
             self.take = nil
             self.finishing = false

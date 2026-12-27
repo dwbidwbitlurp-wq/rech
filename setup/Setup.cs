@@ -3,6 +3,7 @@
 using System;
 using System.ComponentModel;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -10,14 +11,35 @@ using System.Security.Principal;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyVersion("2.3.0.0")]
+
 #if CHECK_ONLY
 // Compile the entire installer without release binaries. These are never valid hashes.
 internal static class BuildHashes
 {
-    internal const string GPL="", Notice="", Silero="", RechExe = "", AsrExe = "", RechIco = "", LiveIco = "", RechTxt = "";
+    internal const string GPL="", Notice="", Silero="", RechExe = "", AsrExe = "", RechIco = "", LiveIco = "", RechTxt = "", RechTxtEn = "";
     internal const string HistoryArguments = "--history";
 }
 #endif
+
+// Keep both messages so a language change can also translate the last result.
+internal sealed class SetupText
+{
+    readonly string ru, en;
+    internal SetupText(string russian, string english) { ru = russian; en = english; }
+    internal string For(bool russian) { return russian ? ru : en; }
+    internal SetupText WithLine(SetupText line)
+    {
+        return new SetupText(ru + "\n" + line.ru, en + "\n" + line.en);
+    }
+
+    internal static bool UseRussian(CultureInfo culture)
+    {
+        string code = culture.TwoLetterISOLanguageName;
+        return code == "ru" || code == "uk" || code == "be" || code == "kk" || code == "ky"
+            || code == "uz" || code == "hy" || code == "az" || code == "tg" || code == "tk";
+    }
+}
 
 internal sealed class Setup : Form
 {
@@ -26,7 +48,9 @@ internal sealed class Setup : Form
     static readonly Color Mint = Color.FromArgb(221, 225, 232);
     static readonly Color Night = Color.FromArgb(30, 31, 35);
     static readonly Color PanelColor = Color.FromArgb(43, 45, 50);
-    readonly Label source, status;
+    readonly Label brand, location, description, source, status;
+    readonly ComboBox language;
+    SetupText result;
     readonly Button action;
     readonly CheckBox automatic;
     bool busy, finished;
@@ -43,7 +67,6 @@ internal sealed class Setup : Form
 
     Setup()
     {
-        Text = "Установка · Речь";
         Font = new Font("Segoe UI", 10f);
         BackColor = Night;
         ForeColor = Ink;
@@ -53,7 +76,7 @@ internal sealed class Setup : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(506, 405);
+        ClientSize = new Size(506, 445);
         PictureBox wave = new PictureBox { Bounds = new Rectangle(28, 24, 50, 56) };
         wave.Paint += delegate(object sender, PaintEventArgs e) {
             e.Graphics.ScaleTransform(wave.Width / 50f, wave.Height / 56f);
@@ -66,19 +89,46 @@ internal sealed class Setup : Form
             }
         };
         Controls.Add(wave);
-        Caption("Речь", 88, 21, 180, 56, Ink).Font = new Font(Font.FontFamily, 24, FontStyle.Bold);
-        Caption("Windows  ·  x64", 312, 34, 164, 30, Soft).TextAlign = ContentAlignment.MiddleRight;
-        Caption("Для текущего пользователя  ·  %LOCALAPPDATA%\\Rech", 30, 85, 450, 28, Soft);
-        Caption("Автономная диктовка", 30, 122, 446, 30, Ink);
-        source = Caption("  RU   /   EN   /   UK      ·      Модели уже в комплекте", 30, 157, 446, 40, Soft);
+        brand = Caption("", 88, 21, 180, 56, Ink);
+        brand.Font = new Font(Font.FontFamily, 24, FontStyle.Bold);
+        language = new ComboBox { Bounds = new Rectangle(324, 37, 152, 30),
+            DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
+            BackColor = PanelColor, ForeColor = Ink, TabIndex = 0 };
+        language.Items.AddRange(new object[] { "Русский", "English" });
+        Controls.Add(language);
+        location = Caption("", 30, 85, 450, 28, Soft);
+        description = Caption("", 30, 122, 240, 30, Ink);
+        Caption("2.3.0  ·  Windows x64", 272, 122, 204, 30, Soft).TextAlign = ContentAlignment.MiddleRight;
+        source = Caption("", 30, 157, 446, 40, Soft);
         source.BackColor = PanelColor;
-        automatic = new CheckBox { Text = "Запускать при входе в Windows", Bounds = new Rectangle(31, 213, 446, 32), FlatStyle = FlatStyle.Flat };
+        automatic = new CheckBox { Bounds = new Rectangle(31, 213, 446, 32), FlatStyle = FlatStyle.Flat, TabIndex = 1 };
         automatic.Checked = true;
         Controls.Add(automatic);
-        status = Caption("Проверим файлы, добавим ярлык в Пуск и запустим «Речь». Для диктовки зажмите Caps Lock.", 30, 252, 446, 66, Soft);
-        action = MakeButton("Установить", 30, 334, 446, true);
+        status = Caption("", 30, 252, 446, 106, Soft);
+        action = MakeButton("", 30, 374, 446, true);
+        action.TabIndex = 2;
         action.Click += Start;
         AcceptButton = action;
+        language.SelectedIndexChanged += delegate { ApplyLanguage(); };
+        language.SelectedIndex = SetupText.UseRussian(CultureInfo.CurrentUICulture) ? 0 : 1;
+    }
+
+    void ApplyLanguage()
+    {
+        bool ru = language.SelectedIndex == 0;
+        Text = ru ? "Установка · Речь" : "Rech Setup";
+        language.AccessibleName = ru ? "Язык установщика" : "Installer language";
+        brand.Text = ru ? "Речь" : "Rech";
+        location.Text = (ru ? "Для текущего пользователя" : "Current user only") + @"  ·  %LOCALAPPDATA%\Rech";
+        description.Text = ru ? "Автономная диктовка" : "Offline dictation";
+        source.Text = "  RU   /   EN   /   UK      ·      " + (ru ? "Модели уже в комплекте" : "Models included");
+        automatic.Text = ru ? "Запускать при входе в Windows" : "Start Rech when I sign in to Windows";
+        action.Text = finished ? (ru ? "Закрыть" : "Close") :
+            result != null ? (ru ? "Повторить" : "Retry") : (ru ? "Установить" : "Install");
+        if (result != null) status.Text = result.For(ru);
+        else status.Text = ru
+            ? "Проверим файлы, добавим ярлык в меню «Пуск» и запустим «Речь». Для диктовки зажмите Caps Lock."
+            : "Setup will verify the files, add a Start menu shortcut and launch Rech. Hold Caps Lock to dictate.";
     }
 
     Label Caption(string text, int x, int y, int w, int h, Color color)
@@ -110,27 +160,31 @@ internal sealed class Setup : Form
         if (finished) { Close(); return; }
         if (busy) return;
         busy = true;
-        action.Enabled = automatic.Enabled = false;
+        action.Enabled = automatic.Enabled = language.Enabled = false;
+        bool russian = language.SelectedIndex == 0;
         status.ForeColor = Soft;
-        status.Text = "Проверяем файлы…";
+        status.Text = russian ? "Проверяем файлы…" : "Verifying files…";
         bool auto = automatic.Checked;
         Thread worker = new Thread(delegate() {
             bool installed = false;
-            string message;
+            SetupText message;
             try {
-                message = Installer.Install(auto);
+                message = Installer.Install(auto, russian);
                 installed = true;
-            } catch (Installer.Problem ex) { message = ex.Message; }
-            catch (Exception) { message = "Не удалось установить. Проверьте доступ и место на диске."; }
+            } catch (Installer.Problem ex) { message = ex.Detail; }
+            catch (Exception) {
+                message = new SetupText("Не удалось установить. Проверьте доступ и место на диске.",
+                    "Installation failed. Check your permissions and free disk space.");
+            }
             if (IsDisposed || !IsHandleCreated) return;
             BeginInvoke((MethodInvoker)delegate {
                 busy = false;
                 finished = installed;
-                action.Enabled = true;
+                result = message;
+                action.Enabled = language.Enabled = true;
                 automatic.Enabled = !finished;
-                status.Text = message;
                 status.ForeColor = finished ? Mint : Color.FromArgb(255, 168, 140);
-                action.Text = finished ? "Закрыть" : "Повторить";
+                ApplyLanguage();
             });
         });
         worker.SetApartmentState(ApartmentState.STA);
@@ -140,7 +194,13 @@ internal sealed class Setup : Form
 
 internal static class Installer
 {
-    internal sealed class Problem : Exception { internal Problem(string text) : base(text) {} }
+    internal sealed class Problem : Exception
+    {
+        internal readonly SetupText Detail;
+        internal Problem(SetupText text) : base(text.For(SetupText.UseRussian(CultureInfo.CurrentUICulture)))
+        { Detail = text; }
+        internal Problem(string ru, string en) : this(new SetupText(ru, en)) { }
+    }
     sealed class Item
     {
         internal readonly string Name, Hash;
@@ -149,7 +209,8 @@ internal static class Installer
     static readonly Item[] ProgramFiles = {
         new Item("Rech.exe", BuildHashes.RechExe), new Item("rech-asr.exe", BuildHashes.AsrExe),
         new Item("rech.ico", BuildHashes.RechIco), new Item("live.ico", BuildHashes.LiveIco),
-        new Item("Речь.txt", BuildHashes.RechTxt), new Item("LICENSE", BuildHashes.GPL),
+        new Item("Речь.txt", BuildHashes.RechTxt), new Item("Rech.txt", BuildHashes.RechTxtEn),
+        new Item("LICENSE", BuildHashes.GPL),
         new Item("THIRD_PARTY_NOTICES.md", BuildHashes.Notice), new Item("LICENSE-Silero.txt", BuildHashes.Silero)
     };
     static readonly Item[] Models = {
@@ -157,8 +218,12 @@ internal static class Installer
         new Item("tinypar.tpar", "0a1d94dd4580a67ba3a38946ff66681e2640bf02e411604410a12b6103896ac9"),
         new Item("silero_vad.onnx", "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31")
     };
-    const string Exists = "Папка Rech уже занята. Ничего не изменено.";
-    const string LocalOnly = "Нужна локальная папка без ссылок.";
+    static readonly SetupText Exists = new SetupText("Папка Rech уже занята. Ничего не изменено.",
+        "The Rech folder is already in use. Nothing was changed.");
+    static readonly SetupText LocalOnly = new SetupText("Нужна локальная папка без ссылок.",
+        "Use a local folder without symbolic links or junctions.");
+    static readonly SetupText StartupUnchanged = new SetupText("Автозапуск не изменён.",
+        "Startup settings were not changed.");
 
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
     static extern bool CreateDirectoryW(string path, IntPtr security);
@@ -196,7 +261,7 @@ internal static class Installer
         string from = Path.Combine(source, file.Name);
         try {
             if ((File.GetAttributes(from) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-                throw new Problem("Нужен обычный файл: " + file.Name);
+                throw new Problem("Нужен обычный файл: " + file.Name, "Expected a regular file: " + file.Name);
             using (FileStream input = new FileStream(from, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (FileStream output = new FileStream(Path.Combine(destination, file.Name), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
             {
@@ -207,10 +272,12 @@ internal static class Installer
                 using (SHA256 sha = SHA256.Create())
                     hash = BitConverter.ToString(sha.ComputeHash(output)).Replace("-", "");
                 if (!String.Equals(hash, file.Hash, StringComparison.OrdinalIgnoreCase))
-                    throw new Problem("Не совпадает SHA-256: " + file.Name + ". Проверьте архив.");
+                    throw new Problem("Не совпадает SHA-256: " + file.Name + ". Проверьте архив.",
+                        "SHA-256 mismatch: " + file.Name + ". Check the archive.");
             }
         } catch (FileNotFoundException) {
-            throw new Problem("Не найден " + file.Name + ". Распакуйте весь архив.");
+            throw new Problem("Не найден " + file.Name + ". Распакуйте весь архив.",
+                "Missing file: " + file.Name + ". Extract the entire archive.");
         }
     }
 
@@ -228,12 +295,12 @@ internal static class Installer
         } catch (Exception) { /* Never recurse or remove unknown files. */ }
     }
 
-    internal static string Install(bool auto)
+    internal static SetupText Install(bool auto, bool russian)
     {
         string parent = Special(Environment.SpecialFolder.LocalApplicationData);
         string source = LocalFolder(AppDomain.CurrentDomain.BaseDirectory);
         InstallFiles(source, parent);
-        return Activate(Path.Combine(parent, "Rech"), auto);
+        return Activate(Path.Combine(parent, "Rech"), auto, russian);
     }
 
     internal static void InstallFiles(string source, string parent)
@@ -242,11 +309,15 @@ internal static class Installer
         if (Occupied(target)) throw new Problem(Exists);
         foreach (Item file in ProgramFiles) {
             if (file.Hash == null || file.Hash.Length != 64 || !Array.TrueForAll(file.Hash.ToCharArray(), Uri.IsHexDigit))
-                throw new Problem("Ошибка сборки: нет SHA-256 для " + file.Name);
+                throw new Problem("Ошибка сборки: нет SHA-256 для " + file.Name,
+                    "Invalid package: missing or invalid SHA-256 for " + file.Name);
         }
         string speech;
         try {speech = LocalFolder(Path.Combine(source, "models"));}
-        catch (IOException) {throw new Problem("Распакуйте архив целиком, вместе с папкой models.");}
+        catch (IOException) {
+            throw new Problem("Распакуйте архив целиком, вместе с папкой models.",
+                "Extract the entire archive, including the models folder.");
+        }
         string stage = Path.Combine(parent, ".Rech-" + Guid.NewGuid().ToString("N"));
         string models = Path.Combine(stage, "models");
         int programsWritten = 0, modelsWritten = 0;
@@ -268,24 +339,31 @@ internal static class Installer
         }
     }
 
-    static string Activate(string target, bool auto)
+    static SetupText Activate(string target, bool auto, bool russian)
     {
-        string result = "Речь установлена.";
+        SetupText result = new SetupText("Речь установлена.", "Rech is installed.");
         try {
-            Shortcut(target, Special(Environment.SpecialFolder.Programs), "Речь — История.lnk", BuildHashes.HistoryArguments);
-        } catch (Exception) { result += "\nЯрлык истории не добавлен."; }
+            Shortcut(target, Special(Environment.SpecialFolder.Programs),
+                russian ? "Речь — История.lnk" : "Rech — History.lnk", BuildHashes.HistoryArguments);
+        } catch (Exception) {
+            result = result.WithLine(new SetupText("Ярлык истории не добавлен.", "Could not add the History shortcut."));
+        }
         if (auto) {
-            try { result += "\n" + Autostart(target); }
-            catch (Exception) { result += "\nАвтозапуск не изменён."; }
+            try { result = result.WithLine(Autostart(target, russian)); }
+            catch (Exception) { result = result.WithLine(StartupUnchanged); }
         }
         try {
             var info = new System.Diagnostics.ProcessStartInfo(Path.Combine(target, "Rech.exe"), "--tray");
             info.WorkingDirectory = target;
             info.UseShellExecute = false;
             using(var child=System.Diagnostics.Process.Start(info)) {
-                if(child.WaitForExit(650))result += "\nЗакройте копию из архива и запустите Речь из Пуска.";
+                if (child.WaitForExit(650)) result = result.WithLine(new SetupText(
+                    "Закройте копию из архива и запустите установленный Rech.exe.",
+                    "Close the portable copy and run the installed Rech.exe."));
             }
-        } catch { result += "\nЗапустите Речь через Пуск."; }
+        } catch {
+            result = result.WithLine(new SetupText("Запустите установленный Rech.exe.", "Run the installed Rech.exe."));
+        }
         return result;
     }
 
@@ -321,21 +399,22 @@ internal static class Installer
         }
     }
 
-    static string Autostart(string target)
+    static SetupText Autostart(string target, bool russian)
     {
         string folder = Special(Environment.SpecialFolder.Startup);
-        const string name = "Речь.lnk";
-        if (Occupied(Path.Combine(folder, name)) || Occupied(Path.Combine(folder, "Rech.lnk")))
-            return "Автозапуск не изменён.";
+        const string ruName = "Речь.lnk", enName = "Rech.lnk";
+        if (Occupied(Path.Combine(folder, ruName)) || Occupied(Path.Combine(folder, enName)))
+            return StartupUnchanged;
         try {
             Schedule(target);
-            return "Автозапуск с перезапуском при сбое.";
+            return new SetupText("Автозапуск с перезапуском при сбое.", "Starts at sign-in and restarts after a crash.");
         } catch (UnauthorizedAccessException) { }
         catch (COMException ex) {
             if (ex.ErrorCode != unchecked((int)0x80070005) && ex.ErrorCode != unchecked((int)0x80070522)) throw;
         }
-        Shortcut(target, folder, name, "--tray");
-        return "Автозапуск через ярлык, без перезапуска.";
+        Shortcut(target, folder, russian ? ruName : enName, "--tray");
+        return new SetupText("Автозапуск через ярлык, без перезапуска.",
+            "Starts via a shortcut. No automatic restart after a crash.");
     }
 
     static void Schedule(string target)

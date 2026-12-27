@@ -84,7 +84,7 @@ internal sealed class Strip : Form {
     public Strip() {
         using(var g=Graphics.FromHwnd(IntPtr.Zero))zoom=Math.Max(1f,g.DpiX/96f);
         FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;
-        AutoScaleMode=AutoScaleMode.None;Text="Речь";
+        AutoScaleMode=AutoScaleMode.None;Text=Ui.App;
         MouseMove+=delegate(object o,MouseEventArgs e){Cursor=Hit(e.Location)>0?Cursors.Hand:Cursors.Default;};
         MouseDown+=delegate(object o,MouseEventArgs e){down=e.Button==MouseButtons.Left?Hit(e.Location):0;};
         MouseUp+=delegate(object o,MouseEventArgs e){
@@ -199,8 +199,8 @@ internal sealed class Strip : Form {
     }
     public void Live(Take take,string lang,bool safe){
         bool warning=take.SpeechError||take.DiskError||take.MicError;
-        string label=take.DiskError?"Не удалось сохранить":take.MicError?"Нет микрофона":take.Rechecking?"Проверяю запись…":take.SpeechError?"Сохраняю звук для повтора":
-            take.Clock.Elapsed.TotalMinutes>=29?"До лимита меньше минуты":"";
+        string label=take.DiskError?Ui.SaveFailed:take.MicError?Ui.NoMic:take.Rechecking?Ui.Checking:take.SpeechError?Ui.SavingAudio:
+            take.Clock.Elapsed.TotalMinutes>=29?Ui.TimeLimit:"";
         BaseLayer(take.Text,label);Wave(take.Stopping,take.Meter);
         var origin=new Point();var size=surface.Size;
         var pos=new Point(working.Left+(working.Width-size.Width)/2,working.Bottom-size.Height-(int)(3*zoom));

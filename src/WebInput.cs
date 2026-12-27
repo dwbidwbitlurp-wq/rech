@@ -50,9 +50,9 @@ internal sealed class WebInput : IDisposable {
     public bool Ready(){
         if(last==null){last=new Sample();Start(last);}
         if((first.Result==Outcome.Pending||last.Result==Outcome.Pending)&&last.Clock.ElapsedMilliseconds<620)return false;
-        if(first.Result==Outcome.Protected||last.Result==Outcome.Protected)Problem="Защищённое поле";
-        else if(first.Result!=Outcome.Found||last.Result!=Outcome.Found)Problem="Не удалось проверить поле";
-        else if(!Equal(first.Id,last.Id))Problem="Другое поле ввода";
+        if(first.Result==Outcome.Protected||last.Result==Outcome.Protected)Problem=Ui.Protected;
+        else if(first.Result!=Outcome.Found||last.Result!=Outcome.Found)Problem=Ui.FieldUnverified;
+        else if(!Equal(first.Id,last.Id))Problem=Ui.FieldChanged;
         else Verified=true;
         return true;
     }

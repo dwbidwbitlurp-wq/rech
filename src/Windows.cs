@@ -60,7 +60,7 @@ internal sealed class Hotkeys : IDisposable {
     public Hotkeys(Action<int> postEvent) {
         post=postEvent;callback=OnKey;
         thread=new Thread(Loop);thread.IsBackground=true;thread.SetApartmentState(ApartmentState.STA);thread.Start();ready.WaitOne();
-        if(hook==IntPtr.Zero) throw new InvalidOperationException("Не удалось назначить Caps Lock.");
+        if(hook==IntPtr.Zero) throw new InvalidOperationException(Ui.CapsBindError);
     }
     void Loop() {
         threadId=GetCurrentThreadId();
@@ -123,11 +123,11 @@ internal sealed class Target : IDisposable {
     public void Dispose(){if(web!=null)web.Dispose();if(foreHook!=IntPtr.Zero)UnhookWinEvent(foreHook);if(focusHook!=IntPtr.Zero)UnhookWinEvent(focusHook);foreHook=focusHook=IntPtr.Zero;}
     void ChangedFocus(IntPtr hook,uint evt,IntPtr hwnd,int obj,int child,uint thread,uint time){
         if(!Safe)return;
-        if(evt==3){if(hwnd!=window)Block("Другое окно");return;}
+        if(evt==3){if(hwnd!=window)Block(Ui.WindowChanged);return;}
         // Browser accessibility events come from different proxy HWNDs even when
         // the logical edit field is unchanged. Check its runtime ID at both ends.
         if(web!=null){Check();return;}
-        if(hwnd!=control && (hwnd!=window || control==window || Focus(tid)!=control))Block("Другое поле ввода");
+        if(hwnd!=control && (hwnd!=window || control==window || Focus(tid)!=control))Block(Ui.FieldChanged);
     }
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
@@ -164,28 +164,28 @@ internal sealed class Target : IDisposable {
         native=field=="Edit";edit=field.IndexOf("edit",StringComparison.OrdinalIgnoreCase)>=0;
         Safe=name.Length>0 && field.Length>0 && window!=IntPtr.Zero && control!=IntPtr.Zero && tid!=0 && pid!=(uint)Process.GetCurrentProcess().Id &&
              name!="ConsoleWindowClass" && name!="CASCADIA_HOSTING_WINDOW_CLASS" && name!="Progman" && name!="WorkerW" && name!="Shell_TrayWnd";
-        if(!Safe)Problem="Нет доступного поля";
-        if(!automatic)Block("Автовставка выключена");
+        if(!Safe)Problem=Ui.NoField;
+        if(!automatic)Block(Ui.InsertOff);
         if(Safe && name.StartsWith("Chrome_WidgetWin_",StringComparison.Ordinal) && (control==window||field.StartsWith("Chrome_",StringComparison.Ordinal)))web=new WebInput(pid);
-        if(Safe){foreHook=SetWinEventHook(3,3,IntPtr.Zero,changed,0,0,0);focusHook=SetWinEventHook(0x8005,0x8005,IntPtr.Zero,changed,pid,0,0);if(foreHook==IntPtr.Zero||focusHook==IntPtr.Zero)Block("Не удалось проверить окно");}
+        if(Safe){foreHook=SetWinEventHook(3,3,IntPtr.Zero,changed,0,0,0);focusHook=SetWinEventHook(0x8005,0x8005,IntPtr.Zero,changed,pid,0,0);if(foreHook==IntPtr.Zero||focusHook==IntPtr.Zero)Block(Ui.WindowUnverified);}
         Check();
     }
     public void Check(bool insideStrip=false) {
         if(!Safe)return;
         uint p;
-        if(window!=GetForegroundWindow()||tid!=GetWindowThreadProcessId(window,out p)||pid!=p){Block("Другое окно");return;}
+        if(window!=GetForegroundWindow()||tid!=GetWindowThreadProcessId(window,out p)||pid!=p){Block(Ui.WindowChanged);return;}
         var f=Focus(tid);
-        if(f!=control && (web==null || (f!=IntPtr.Zero && f!=window && (!Class(f).StartsWith("Chrome_",StringComparison.Ordinal)||!IsChild(window,f))))){Block("Другое поле ввода");return;}
+        if(f!=control && (web==null || (f!=IntPtr.Zero && f!=window && (!Class(f).StartsWith("Chrome_",StringComparison.Ordinal)||!IsChild(window,f))))){Block(Ui.FieldChanged);return;}
         // A missing focus sample cannot authorize an insert. Give the same web
         // editor a short chance to restore its native focus before giving up.
         unsure=(f==IntPtr.Zero || (!insideStrip && Hotkeys.Held(1))||Hotkeys.Held(2)||Hotkeys.Held(4));
-        if(unsure && web==null){Block("Проверьте поле ввода");return;}
-        if(edit){int style=GetWindowLong(control,-16);if(style==0 || (style&0x820)!=0)Block("Поле защищено от ввода");}
+        if(unsure && web==null){Block(Ui.CheckField);return;}
+        if(edit){int style=GetWindowLong(control,-16);if(style==0 || (style&0x820)!=0)Block(Ui.ReadOnly);}
     }
     [DllImport("user32")]static extern bool IsChild(IntPtr parent,IntPtr child);
     public bool Ready(){
         if(!Safe||web==null)return true;
-        if(unsure){if(since==0)since=Stopwatch.GetTimestamp();if(Stopwatch.GetTimestamp()-since<Stopwatch.Frequency/3)return false;Block("Проверьте поле ввода");return true;}
+        if(unsure){if(since==0)since=Stopwatch.GetTimestamp();if(Stopwatch.GetTimestamp()-since<Stopwatch.Frequency/3)return false;Block(Ui.CheckField);return true;}
         if(!web.Ready())return false;
         if(!web.Verified)Block(web.Problem);
         return true;

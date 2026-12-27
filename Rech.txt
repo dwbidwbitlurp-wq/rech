@@ -1,0 +1,44 @@
+﻿Rech 2.3.0   /   Voice dictation for Windows
+Русская инструкция: Речь.txt
+
+Installation
+
+Extract the entire archive, including the models folder, to a local drive. Run Setup.exe as a regular user. Choose English or Русский in the top right corner, check whether you want Rech to start at sign-in, then click Install. Setup installs to %LOCALAPPDATA%\Rech and will not overwrite an existing folder. Do not delete the vault folder: it holds your history.
+
+Languages
+
+Setup and the app select their interface languages independently. Both default to Russian if the Windows display language is Russian, Ukrainian, Belarusian, Kazakh, Kyrgyz, Uzbek, Armenian, Azerbaijani, Tajik or Turkmen, and to English otherwise. To change the app language, right-click the wave icon by the clock and choose Interface language (Язык интерфейса). Choose Use Windows language to restore the default.
+
+Recognition language is a separate setting. Select English, Russian, Ukrainian or Auto to detect one of the three. Rech transcribes speech; it does not translate it.
+
+Dictation and history
+
+Click in a text field. Hold Caps Lock, wait for the bar to appear, then speak. Release the key to stop the microphone and let Rech insert the text. Rech never presses Enter or sends messages. A short tap toggles Caps Lock without recording. Dictation starts after about 185 ms.
+
+Esc — keep a draft without inserting it.
+Ctrl + Caps Lock — open history. Press Ctrl + F to search. Select part of a transcript and press Ctrl + C, or use Copy for the entire text. If the transcript is empty or incorrect, check the recognition language and choose Transcribe again while the audio is available. If the text changes, the previous version remains in history subject to the same storage limits.
+Shift + Caps Lock — toggle Caps Lock normally.
+
+Click the wave icon by the clock to open history. Right-click for settings, languages, pause, help and exit. When paused, Caps Lock works normally. Rech remembers your language choices and whether to show text while dictating and insert it automatically.
+
+If text does not appear
+
+Stay in the same window and chat and avoid clicking while dictating. If Rech cannot verify the destination, click the notification to open history. In web apps, Rech checks the field's role, identifier and protection settings, not its contents. It cannot reliably identify the exact field or chat in every app. Automatic insertion may not work in terminals, games, elevated windows and some editors. For important messages, disable automatic insertion and copy manually. Never dictate passwords.
+
+Rech uses the default Windows microphone only while dictating. Check the input device and microphone permissions for desktop apps in Windows Settings. Recording stops without insertion when you lock Windows, put the computer to sleep, lose the device or reach 30 minutes. After a crash, restart Rech and check Drafts.
+
+Privacy and storage
+
+Speech recognition runs locally using the included models. You do not need Telegram, an internet connection or a subscription. There is no daily limit. Rech does not read chats or access your Telegram account. History contains only your dictation, not ordinary typing, edits or sent messages.
+
+Audio is saved in encrypted blocks of about half a second. Transcript updates are saved separately. An abrupt shutdown may lose the last part. History keeps up to 50 entries including drafts for up to 30 days. The oldest entries and their audio are removed first. Backup audio is for retranscription only and is kept for up to 72 hours, with a total limit of 268.4 MB. Audio from successful dictations is discarded first when space runs out. Deleting an entry also deletes its audio. Cleanup runs at startup and while the app is running. Save important text elsewhere.
+
+After installation, history is stored in %LOCALAPPDATA%\Rech\vault. Windows DPAPI protects it for your Windows user account, not against other programs running under that account. If you lose your Windows profile, you may be unable to decrypt it. Automatic insertion does not use the clipboard. When you copy manually, other apps can read the clipboard. Rech asks Windows to exclude the copied text from clipboard history and sync.
+
+Startup and portable use
+
+To disable startup, disable your Rech-Logon-… task in Task Scheduler or remove the Rech or Речь shortcut from shell:startup. Shortcut names depend on the language used during installation.
+
+To run without installing, open Rech.exe in the extracted folder. The vault folder will be next to the executable. Do not run Rech from a shared drive or a cloud-synced folder. Choose Exit from the tray menu before moving or removing the app.
+
+Rech is an independent application based on TinyASR. License: GPL-3.0-or-later. Source code and documentation: https://github.com/dwbidwbitlurp-wq/rech

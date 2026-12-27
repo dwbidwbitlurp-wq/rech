@@ -7,9 +7,9 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using Timer=System.Windows.Forms.Timer;
-[assembly:System.Reflection.AssemblyProduct("Речь")]
-[assembly:System.Reflection.AssemblyDescription("Локальная диктовка")]
-[assembly:System.Reflection.AssemblyVersion("2.2.0.0")]
+[assembly:System.Reflection.AssemblyProduct("Речь / Rech")]
+[assembly:System.Reflection.AssemblyDescription("Локальная диктовка / Local dictation")]
+[assembly:System.Reflection.AssemblyVersion("2.3.0.0")]
 namespace Rech {
 internal static class Program {
     [STAThread] static int Main(string[] args) {
@@ -21,10 +21,11 @@ internal static class Program {
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             try {
+                Ui.Load(AppDomain.CurrentDomain.BaseDirectory);
                 using(var app=new Desktop(show,!silent)) Application.Run(app);
             } catch(Exception e) {
                 try {File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"last-error.txt"),DateTime.Now.ToString("s")+" "+e.GetType().Name+"\r\n"+e.StackTrace);}catch{}
-                if(!silent)MessageBox.Show("Не удалось запустить диктовку. Проверьте доступ к локальному хранилищу и повторите запуск.","Речь",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                if(!silent)MessageBox.Show(Ui.StartupError,Ui.App,MessageBoxButtons.OK,MessageBoxIcon.Error);
                 return 1;
             } finally {mutex.ReleaseMutex();}
         }
@@ -61,47 +62,79 @@ internal sealed class Desktop : ApplicationContext {
         if(File.Exists(pref)){string s=File.ReadAllText(pref).Trim();if(s=="en"||s=="uk"||s=="auto")lang=s;}
         noInsert=File.Exists(Path.Combine(root,"no-insert"));
         hooks=BindKeys();
-        tray.Text="Речь";tray.Icon=normal;
+        tray.Icon=normal;
         tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)ShowHistory();};
-        var open=new ToolStripMenuItem("История",null,delegate{ShowHistory();});open.Font=new Font(menu.Font,FontStyle.Bold);menu.Items.Add(open);
-        var voice=new ToolStripMenuItem("Язык распознавания");
+        var open=new ToolStripMenuItem("",null,delegate{ShowHistory();});open.Font=new Font(menu.Font,FontStyle.Bold);menu.Items.Add(open);
+        var voice=new ToolStripMenuItem();
         foreach(string value in new[]{"ru","en","uk","auto"}) {
-            string code=value; var choice=new ToolStripMenuItem(Language(code));choice.Checked=lang==code;
+            string code=value; var choice=new ToolStripMenuItem{Tag=code};choice.Checked=lang==code;
             choice.Click+=delegate{
                 try {File.WriteAllText(pref,code);lang=code;foreach(ToolStripMenuItem m in voice.DropDownItems)m.Checked=m==choice;}
-                catch{Alert("Язык не сохранён",true);}
+                catch{Alert(Ui.LanguageError,true);}
             };voice.DropDownItems.Add(choice);
         }
         menu.Items.Add(voice);
-        automatic=new ToolStripMenuItem("Вставлять в исходное окно");automatic.Checked=!noInsert;
+        var display=new ToolStripMenuItem();menu.Items.Add(display);
+        automatic=new ToolStripMenuItem();automatic.Checked=!noInsert;
         automatic.Click+=delegate {
             try{var file=Path.Combine(root,"no-insert");if(noInsert)File.Delete(file);else File.WriteAllText(file,"1");noInsert=!noInsert;automatic.Checked=!noInsert;}
-            catch{Alert("Не удалось сохранить настройку",true);}
+            catch{Alert(Ui.SettingError,true);}
         };menu.Items.Add(automatic);
-        var captions=new ToolStripMenuItem("Показывать текст при диктовке");
+        var captions=new ToolStripMenuItem();
         string hideText=Path.Combine(root,"no-captions");captions.Checked=strip.Captions=!File.Exists(hideText);
         captions.Click+=delegate{
             try{if(strip.Captions)File.WriteAllText(hideText,"1");else File.Delete(hideText);captions.Checked=strip.Captions=!strip.Captions;}
-            catch{Alert("Настройка не сохранена",true);}
+            catch{Alert(Ui.SettingError,true);}
         };menu.Items.Add(captions);
-        paused=new ToolStripMenuItem("Пауза");
-        paused.Click+=delegate{paused.Checked=!paused.Checked;hooks.Paused=paused.Checked;tray.Text=hooks.Paused?"Речь  ·  на паузе":"Речь";};menu.Items.Add(paused);
+        paused=new ToolStripMenuItem();
+        paused.Click+=delegate{paused.Checked=!paused.Checked;hooks.Paused=paused.Checked;tray.Text=hooks.Paused?Ui.Paused:Ui.App;};menu.Items.Add(paused);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Как пользоваться",null,delegate{try{Process.Start("notepad.exe","\""+Path.Combine(root,"Речь.txt")+"\"");}catch{}});
-        menu.Items.Add("Выход",null,delegate{Shutdown();});
-        menu.Opening+=delegate{automatic.Enabled=voice.Enabled=paused.Enabled=!Busy();};
+        var help=menu.Items.Add("",null,delegate{OpenHelp();});
+        var exit=menu.Items.Add("",null,delegate{Shutdown();});
+        Action translate=delegate{
+            tray.Text=paused.Checked?Ui.Paused:Ui.App;strip.Text=Ui.App;
+            open.Text=Ui.HistoryTitle;voice.Text=Ui.Recognition;display.Text=Ui.Interface;
+            automatic.Text=Ui.AutoInsert;captions.Text=Ui.Captions;paused.Text=Ui.Pause;
+            help.Text=Ui.Help;exit.Text=Ui.Exit;
+            foreach(ToolStripMenuItem item in voice.DropDownItems)item.Text=Ui.SpeechLanguage((string)item.Tag);
+            foreach(ToolStripMenuItem item in display.DropDownItems){
+                string code=(string)item.Tag;
+                // Keep both interface language names recognizable in either UI.
+                item.Text=code==null?Ui.SystemLanguage:code=="ru"?"Русский":"English";
+                item.Checked=Ui.Preference==code;
+            }
+            if(history!=null)history.Translate();
+        };
+        foreach(string value in new[]{null,"ru","en"}){
+            string code=value;var choice=new ToolStripMenuItem{Tag=code};
+            choice.Click+=delegate{
+                if(Busy() || code==Ui.Preference)return;
+                try{Ui.Save(root,code);}catch{Alert(Ui.LanguageError,true);return;}
+                strip.Hide();translate();
+            };
+            display.DropDownItems.Add(choice);
+        }
+        translate();
+        menu.Opening+=delegate{automatic.Enabled=voice.Enabled=paused.Enabled=!Busy();display.Enabled=!Busy()&&(history==null||!history.Confirming);};
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tick.Tick+=delegate{Update();};prune.Tick+=delegate{Maintain();};prune.Start();
         showTask=ThreadPool.RegisterWaitForSingleObject(show,delegate{Post(ShowHistory);},null,-1,false);
         SystemEvents.SessionSwitch+=Session;SystemEvents.PowerModeChanged+=Power;SystemEvents.SessionEnding+=Ending;
         if(visible)Post(ShowHistory);
-        else if(vault.HadErrors)Post(delegate{Alert("Часть истории повреждена  ·  проверьте записи",true);});
-        else if(vault.List().Exists(x=>x.Status=="interrupted" && x.Time>DateTime.Now.AddDays(-1)))Post(delegate{Alert("В истории есть прерванная запись",true);});
+        else if(vault.HadErrors)Post(delegate{Alert(Ui.Damaged,true);});
+        else if(vault.List().Exists(x=>x.Status=="interrupted" && x.Time>DateTime.Now.AddDays(-1)))Post(delegate{Alert(Ui.InterruptedEntry,true);});
+    }
+    void OpenHelp(){
+        try{
+            string path=Path.Combine(root,Ui.Russian?"Речь.txt":"Rech.txt");
+            if(!File.Exists(path))path=Path.Combine(root,"Речь.txt");
+            if(!File.Exists(path))throw new FileNotFoundException();
+            Process.Start(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+path+"\"");
+        }catch{Alert(Ui.HelpError,true);}
     }
     void Post(Action a){try {pump.BeginInvoke(a);}catch(InvalidOperationException){}}
     Hotkeys BindKeys(){return new Hotkeys(delegate(int k){Post(delegate{Key(k);});});}
-    static string Language(string code) {return code=="en"?"English":code=="uk"?"Українська":code=="auto"?"Авто · RU / EN / UK":"Русский";}
-    void Maintain(){if(Busy())return;try{vault.Prune();if(history!=null)history.Reload(history.Id);}catch{Alert("Проверьте доступ к истории",true);}}
+    void Maintain(){if(Busy())return;try{vault.Prune();if(history!=null)history.Reload(history.Id);}catch{Alert(Ui.HistoryError,true);}}
     void Session(object s,SessionSwitchEventArgs e) {
         if(e.Reason==SessionSwitchReason.SessionLock||e.Reason==SessionSwitchReason.ConsoleDisconnect||e.Reason==SessionSwitchReason.RemoteDisconnect)Post(delegate{Suspend(true);});
         if(e.Reason==SessionSwitchReason.SessionUnlock||e.Reason==SessionSwitchReason.ConsoleConnect||e.Reason==SessionSwitchReason.RemoteConnect)Post(delegate{Suspend(false);});
@@ -122,20 +155,20 @@ internal sealed class Desktop : ApplicationContext {
             history.FormClosed+=delegate{history=null;};
             history.Reload(recent);history.Show();
         }else if(history.WindowState==FormWindowState.Minimized)history.WindowState=FormWindowState.Normal;
-        if(retry!=null)history.SetBusy(true,"Повторное распознавание…");
+        if(retry!=null)history.SetBusy(true,Ui.Retrying);
         else if(recent!=null)history.FocusId(recent);
         history.Activate();
     }
     void RetryNow(Entry r) {
         if(Busy())return;
-        retry=new Retry(vault,r,lang);history.SetBusy(true,"Повторное распознавание…");
+        retry=new Retry(vault,r,lang);history.SetBusy(true,Ui.Retrying);
         hooks.Active=true;tick.Start();
     }
     void Key(int key) {
         if(quitting||locked)return;
-        if(key==Hotkeys.TapFailed){Alert("Windows не разрешила переключить регистр",true);return;}
+        if(key==Hotkeys.TapFailed){Alert(Ui.CapsError,true);return;}
         if(key==Hotkeys.History){ShowHistory();return;}
-        if(retry!=null){if(key==Hotkeys.Cancel)retry.Cancel();else if(key==Hotkeys.Press)Alert("Идёт расшифровка",false);return;}
+        if(retry!=null){if(key==Hotkeys.Cancel)retry.Cancel();else if(key==Hotkeys.Press)Alert(Ui.Transcribing,false);return;}
         if(key==Hotkeys.Cancel){if(take!=null)Stop(true);return;}
         if(key==Hotkeys.Release){Stop(false);return;}
         if(key!=Hotkeys.Press || !hooks.Down || take!=null)return;
@@ -143,14 +176,14 @@ internal sealed class Desktop : ApplicationContext {
         try {
             target=new Target(!noInsert);
             take=new Take(vault,lang);hooks.ChangedTarget=false;hooks.Active=true;
-            tray.Icon=active;tray.Text="Речь  ·  запись";
+            tray.Icon=active;tray.Text=Ui.TrayRecording;
             strip.AnchorHere();tick.Start();if(hooks.Down){
                 var original=hooks;int stroke=original.Stroke;
                 take.Start(delegate{return original.Down && original.Stroke==stroke;});
             }else Stop(true);
-            if(history!=null)history.SetBusy(true,"Идёт запись…");
+            if(history!=null)history.SetBusy(true,Ui.RecordingNow);
             Update();
-        }catch {if(take!=null) {take.MicError=true;Stop(true);}else{if(target!=null)target.Dispose();target=null;Alert("Не удалось создать защищённый черновик",true);}}
+        }catch {if(take!=null) {take.MicError=true;Stop(true);}else{if(target!=null)target.Dispose();target=null;Alert(Ui.DraftError,true);}}
     }
     void Stop(bool cancel) {if(take!=null)take.Stop(cancel);}
     void Alert(string msg,bool warning) {
@@ -161,7 +194,7 @@ internal sealed class Desktop : ApplicationContext {
         if(retry!=null && retry.Done) {
             var r=retry;retry=null;hooks.Active=false;
             recent=r.ResultId;
-            string info=r.Cancelled?"Остановлено  ·  оригинал сохранён":r.Failed?"Не удалось распознать  ·  оригинал сохранён":"Готово  ·  текст сохранён";
+            string info=r.Cancelled?Ui.Stopped:r.Failed?Ui.RetryFailed:Ui.Done;
             if(history!=null){history.SetBusy(false,"");history.FocusId(recent);history.Tell(info,r.Failed);}else Alert(info,r.Failed);
         }
         if(take==null){if(DateTime.UtcNow>=hideAt){strip.Hide();if(retry==null)tick.Stop();}return;}
@@ -176,19 +209,19 @@ internal sealed class Desktop : ApplicationContext {
         }
         if(!hooks.ChangedTarget && !take.Cancelled && take.FinalStatus=="done" && !locked && !quitting && !take.DiskError && !target.Ready())return;
         strip.EndAnimation();Take t=take;take=null;hooks.Active=false;recent=t.Id;
-        tray.Icon=normal;tray.Text="Речь";
+        tray.Icon=normal;tray.Text=Ui.App;
         bool inserted=false;
         if(!hooks.ChangedTarget && !t.Cancelled && t.FinalStatus=="done" && !locked && !quitting && !t.DiskError) inserted=target.Type(t.Text);
-        string why=hooks.ChangedTarget?"Клавиша навигации":target.Problem??"Не удалось вставить";target.Dispose();target=null;
+        string why=hooks.ChangedTarget?Ui.Navigation:target.Problem??Ui.InsertError;target.Dispose();target=null;
         if(history!=null){history.SetBusy(false,"");history.FocusId(recent);}
         if(quitting){ExitThread();return;}
         if(locked){strip.Hide();return;}
         if(hidden){hidden=false;ShowHistory();return;}
-        if(t.DiskError||!t.Saved)Alert("Сбой сохранения  ·  проверьте историю",true);
-        else if(t.MicError)Alert(t.AudioSaved?"Микрофон отключён  ·  черновик сохранён":"Проверьте микрофон и доступ Windows",true);
-        else if(t.SpeechError)Alert(!t.AudioSaved?"Нет звука":t.Short?"Короткая запись  ·  открыть":t.Quiet?"Очень тихо  ·  открыть":t.Text.Length!=0?"Остался черновик  ·  открыть":"Нет текста  ·  открыть запись",true);
-        else if(t.Cancelled)Alert("Черновик сохранён без вставки",false);
-        else if(!inserted)Alert(noInsert?"Сохранено в истории":why+"  ·  открыть текст",false);
+        if(t.DiskError||!t.Saved)Alert(Ui.SaveError,true);
+        else if(t.MicError)Alert(t.AudioSaved?Ui.MicOff:Ui.CheckMic,true);
+        else if(t.SpeechError)Alert(!t.AudioSaved?Ui.Silent:t.Short?Ui.Short:t.Quiet?Ui.Quiet:t.Text.Length!=0?Ui.OpenDraft:Ui.NoText,true);
+        else if(t.Cancelled)Alert(Ui.DraftSaved,false);
+        else if(!inserted)Alert(noInsert?Ui.Saved:why+Ui.OpenText,false);
         else{strip.Hide();tick.Stop();}
     }
     void Shutdown() {

@@ -9,7 +9,7 @@ if(!(Test-Path -LiteralPath $dest)){New-Item $dest -ItemType Directory | Out-Nul
 $dir=Join-Path $dest ('build-'+[guid]::NewGuid().ToString('N'))
 $models=Join-Path $dir 'models'
 New-Item $models -ItemType Directory -Force | Out-Null
-$files=[ordered]@{RechExe='Rech.exe';AsrExe='rech-asr.exe';RechIco='rech.ico';LiveIco='live.ico';RechTxt='Речь.txt';GPL='LICENSE';Notice='THIRD_PARTY_NOTICES.md';Silero='LICENSE-Silero.txt'}
+$files=[ordered]@{RechExe='Rech.exe';AsrExe='rech-asr.exe';RechIco='rech.ico';LiveIco='live.ico';RechTxt='Речь.txt';RechTxtEn='Rech.txt';GPL='LICENSE';Notice='THIRD_PARTY_NOTICES.md';Silero='LICENSE-Silero.txt'}
 $code=@('internal static class BuildHashes {','internal const string HistoryArguments="--history";')
 foreach($key in $files.Keys){
     $name=$files[$key];$src=if($key -eq 'Silero'){"docs/$name"}else{$name}
@@ -38,7 +38,7 @@ $csc="$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if($LASTEXITCODE){throw 'Installer test build failed'}
 & .\setup\TestInstall.exe $dir
 if($LASTEXITCODE){throw 'Installer test failed'}
-$asset='Rech-2.2.0-win-x64.zip'
+$asset='Rech-2.3.0-win-x64.zip'
 $out=Join-Path $dest $asset
 if(Test-Path $out){throw 'Archive already exists.'}
 # Forward slashes also allow inspecting this Windows package from other systems.

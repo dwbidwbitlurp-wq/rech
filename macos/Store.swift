@@ -8,6 +8,16 @@ struct Entry {
     let text: String
     let status: String
     let hasAudio: Bool
+
+    // Only the display label is localized; journal status codes are stable.
+    var statusTitle: String {
+        switch status {
+        case "draft": return L10n.draft
+        case "recording": return L10n.recording
+        case "failed": return L10n.failed
+        default: return ""
+        }
+    }
 }
 
 final class Store: @unchecked Sendable {
