@@ -23,7 +23,12 @@ internal static class Bench {
             next=clock.ElapsedMilliseconds+50;
             long a=0,c=0;
             foreach(var p in Process.GetProcessesByName("rech-asr"))using(p){
-                try{if(!string.Equals(p.MainModule.FileName,decoder,StringComparison.OrdinalIgnoreCase))continue;
+                try{
+                    // A concurrent decoder can exit before the CLR finishes enumerating its modules.
+                    string file;
+                    try {var module=p.MainModule;if(module==null)continue;file=module.FileName;}
+                    catch(NullReferenceException){continue;}
+                    if(!string.Equals(file,decoder,StringComparison.OrdinalIgnoreCase))continue;
                 a+=p.WorkingSet64;c+=p.PrivateMemorySize64;}catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
             }
             ui.Refresh();ws.Add(ui.WorkingSet64+a);commit.Add(ui.PrivateMemorySize64+c);worker.Add(a);
