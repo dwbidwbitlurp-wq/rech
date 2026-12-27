@@ -1,0 +1,24 @@
+dictation: n=192 medianWS=110.0 maxWS=124.8 medianPrivate=97.8 maxWorkerWS=82.2
+flush: n=2 medianWS=110.1 maxWS=110.1 medianPrivate=95.9 maxWorkerWS=66.5
+clip=11.82s firstPartial=953ms flush=75ms offscreenFPS=64.1 vault=385532 bytes
+post: n=25 medianWS=43.5 maxWS=43.6 medianPrivate=32.0 maxWorkerWS=0.0
+retry: n=8 medianWS=110.0 maxWS=127.2 medianPrivate=95.3 maxWorkerWS=82.7
+retry=1222ms
+history: n=25 medianWS=45.6 maxWS=46.6 medianPrivate=31.7 maxWorkerWS=0.0
+after: n=25 medianWS=45.8 maxWS=46.1 medianPrivate=31.9 maxWorkerWS=0.0
+dictation: n=192 medianWS=110.6 maxWS=124.6 medianPrivate=98.5 maxWorkerWS=81.8
+flush: n=2 medianWS=113.6 maxWS=113.6 medianPrivate=103.0 maxWorkerWS=69.9
+clip=11.82s firstPartial=957ms flush=76ms offscreenFPS=64.2 vault=385532 bytes
+post: n=25 medianWS=43.0 maxWS=43.6 medianPrivate=31.5 maxWorkerWS=0.0
+retry: n=8 medianWS=110.6 maxWS=126.2 medianPrivate=95.9 maxWorkerWS=82.9
+retry=448ms
+history: n=25 medianWS=45.8 maxWS=46.1 medianPrivate=32.0 maxWorkerWS=0.0
+after: n=25 medianWS=45.8 maxWS=46.3 medianPrivate=31.9 maxWorkerWS=0.0
+dictation: n=192 medianWS=110.3 maxWS=124.3 medianPrivate=97.9 maxWorkerWS=81.8
+flush: n=2 medianWS=110.3 maxWS=110.3 medianPrivate=96.6 maxWorkerWS=67.2
+clip=11.82s firstPartial=960ms flush=75ms offscreenFPS=64.4 vault=385532 bytes
+post: n=25 medianWS=43.2 maxWS=43.5 medianPrivate=31.6 maxWorkerWS=0.0
+retry: n=8 medianWS=112.6 maxWS=129.3 medianPrivate=97.9 maxWorkerWS=85.3
+retry=451ms
+history: n=25 medianWS=45.7 maxWS=46.2 medianPrivate=31.8 maxWorkerWS=0.0
+after: n=25 medianWS=45.8 maxWS=46.1 medianPrivate=31.9 maxWorkerWS=0.0

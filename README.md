@@ -1,64 +1,40 @@
-# Речь · локальная диктовка для Windows
+# Rech · Offline dictation
 
-[**Скачать для Windows x64 · 36,8 МБ**](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.2.0/Rech-2.2.0-win-x64.zip)  ·  [SHA-256](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.2.0/SHA256SUMS.txt)  ·  [Замеры](docs/performance.md)  ·  [Сборка](docs/build.md)  ·  [Приватность](SECURITY.md)
+**English** · [Русский](README.ru.md)　|　[Download 2.3.0](https://github.com/dwbidwbitlurp-wq/rech/releases/tag/v2.3.0) · [Checksums](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/SHA256SUMS.txt) · [Test results](docs/testing.md)
 
-![Речь: при удержании Caps Lock видна расшифровка, а в истории остаются черновики](docs/rech.png)
+![Rech for Windows: live caption, history and settings. Example text only.](docs/cover-en.png)
 
-**Держите Caps Lock и говорите.** Отпустите — «Речь» попробует вставить текст в исходное поле, не нажимая Enter. Короткий клик по-прежнему переключает регистр. Если поле сменилось или не удалось проверить фокус, текст можно забрать из истории.
+Hold a key, speak and release. Rech transcribes **Russian, English and Ukrainian** on your CPU. All three models are included. No account, Telegram, API key, cloud inference or per-minute quota. Rech uses [TinyASR](THIRD_PARTY_NOTICES.md), not Whisper.
 
-Распознавание выполняется на процессоре. **Не нужны Telegram, интернет, подписка или видеокарта.** В архиве уже есть движок и модели для русского, английского и украинского. Нет лимита минут в день. За один раз — до 30 минут. Это диктовка с микрофона, а не переводчик или инструмент чтения чатов.
+## Get the app
 
-**Совместимость:** Windows 10 и 11, x64. Для Linux и macOS готовых версий нет. В архиве — приложение Windows, а не кроссплатформенная оболочка.
+| Platform | Download | Controls |
+| :-- | :-- | :-- |
+| Windows 10/11 x64 | [ZIP · 36.8 MB](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-win-x64.zip) | Hold Caps Lock; tap to toggle case. Ctrl + Caps Lock opens history. |
+| Ubuntu 22.04+ x64 | [DEB · 36.7 MB](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-linux-amd64.deb) | X11: hold Caps Lock, fallback F8/F9. Wayland: manual recording and copy. |
+| macOS 13+ · Apple Silicon | [ZIP · arm64](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-macos-arm64.zip) | Menu bar, F8 or physical Caps Lock when supported. |
+| macOS 13+ · Intel | [ZIP · x86_64](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.3.0/Rech-2.3.0-macos-x86_64.zip) | Same; some keyboards need Fn + F8. |
 
-## Установить
+**Windows.** Extract everything and run `Setup.exe` as a regular user. Choose Start at login. For portable use, run `Rech.exe` from a private writable folder. Windows builds are unsigned. [Updating an existing installation](docs/build.md#updating-windows).
 
-1. Скачайте именно **[Rech-2.2.0-win-x64.zip](https://github.com/dwbidwbitlurp-wq/rech/releases/download/v2.2.0/Rech-2.2.0-win-x64.zip)**, не `Source code`. Распакуйте **весь** архив на локальный диск.
-2. Откройте `Setup.exe` обычным пользователем. Если нужен запуск вместе с Windows, оставьте галочку «Запускать при входе в Windows». Приложение установится в `%LOCALAPPDATA%\Rech`. Значок с волной появится у часов.
-3. Откройте Блокнот, поставьте курсор, зажмите **Caps Lock**. Дождитесь полоски, скажите фразу и отпустите клавишу. Меню по правому клику на значке позволяет сменить язык, скрыть субтитры или отключить автовставку.
+**Linux.** From the download folder run `sudo apt install ./Rech-2.3.0-linux-amd64.deb`, then launch **Rech** from the app menu as your regular user. Installing system dependencies may need internet. Use PulseAudio or PipeWire with Pulse support. A Secret Service keyring enables encrypted history. Without it you can opt into a temporary three-item session. Enable **Start at login** in Settings. Minimize the window to keep running; closing it exits.
 
-**Без установки:** запустите `Rech.exe` из распакованной папки, доступной для записи. Автозапуска не будет; история появится рядом с программой. Не храните эту папку в облаке.
+**Mac.** Extract `Rech.app`, move it to Applications and launch it. The bundle is ad-hoc signed, **not notarized**. Check the SHA-256 first. If Gatekeeper blocks it, review the specific app in Privacy & Security; do not disable system protection. Grant microphone access to record. Input Monitoring and Accessibility are optional for shortcuts and insertion. Enable login start in the menu bar. [Platform limits and tests](docs/testing.md).
 
-Для Windows 10/11 x64 с .NET Framework 4.8+ и разрешением на микрофон для классических приложений. Проверено на Windows 10 22H2. Сборка не подписана сертификатом издателя. Проверьте [контрольную сумму](SECURITY.md#проверка-архива); отключать защиту Windows не нужно.
+## Dictate without losing a draft
 
-[Проверка релиза на чистой Windows без Telegram](https://github.com/dwbidwbitlurp-wq/rech/actions/runs/52108203234) · Скачивание, проверка SHA-256, установка файлов, фоновый запуск и распознавание синтетической фразы. Реальный микрофон и вставка в сторонние приложения на сервере не проверяются.
+1. Put the caret in an editable field. Hold your shortcut until the waveform appears. Speak, then release all keys. The recognition language can be fixed or **Auto** among the three supported languages.
+2. Rech tries to insert into the original field. A changed focus, an unsupported editor or a secure field can block insertion. **Check history before recording again.** The app never presses Send. Manual copy uses the system clipboard.
+3. Open **History → Settings**. Pick a shortcut, dark (default) or light theme, and the interface language. Windows supports Caps Lock, F8, F9, Ctrl + F8 and Ctrl + Space. Available shortcuts differ by OS. The UI language follows the system by default (Russian for `ru uk be kk ky uz hy az tg tk`, English otherwise). It does not select your speech language.
 
-## Клавиши
+| Listening | Live words | Checking |
+| :--: | :--: | :--: |
+| ![Waveform](docs/screens/compact.png) | ![Caption](docs/screens/strip-en.png) | ![Checking recording](docs/screens/checking-en.png) |
 
-| Действие | Результат |
-|---|---|
-| Удерживать **Caps Lock** | Начать диктовку через ~185 мс. Отпустить для завершения |
-| Коротко нажать **Caps Lock** | Переключить регистр без записи |
-| **Esc** во время диктовки | Не вставлять, оставить черновик |
-| **Ctrl + Caps Lock** | Открыть историю: поиск, копирование и повторное распознавание |
+[Dark settings](docs/screens/settings-dark-en.png) · [Light settings](docs/screens/settings-light-en.png) · [History](docs/screens/history-en.png) — actual Windows controls with synthetic examples, not screenshots of Mac or Linux.
 
-## Если текст не появился
+**Local history:** up to 50 items total, drafts included, up to 30 days. Retry audio expires after 72 hours or earlier under the audio budget (about 268 MB). Rech periodically prunes data; a crash can lose the newest unwritten portion. Windows uses DPAPI, macOS uses Keychain and Linux uses Secret Service. This does not protect against a compromised user session. [Privacy and retention](SECURITY.md).
 
-- **«Другое поле» или «Не удалось проверить поле».** Нажмите на уведомление или откройте историю и скопируйте текст. В некоторых редакторах, играх, терминалах и окнах администратора автовставка недоступна. Для важных сообщений отключите её в меню. Текст длиннее 8 000 символов тоже забирайте из истории.
-- **«Нет текста» или «Очень тихо».** Проверьте выбранный в Windows микрофон и язык в меню. Для коротких записей с сигналом, но без итогового текста, программа сама делает вторую попытку. Ещё раз можно попробовать в истории, пока сохранён звук.
-- **После сбоя.** Откройте «Черновики». Звук сохраняется блоками примерно по 0,5 с. Незавершённый хвост может потеряться. Диктовка прерывается при блокировке, сне или достижении 30 минут; в этих случаях заберите текст из истории.
+**On one Windows PC:** about **46 MB** resident at idle and **110–111 MB** typical during an 11.82-second synthetic dictation, including the decoder; peak **125 MB**. These are not Mac or Linux estimates. [Method and raw measurements](docs/testing.md).
 
-## Ресурсы и хранение
-
-**Место на диске:** загрузка 36,8 МБ, установка 42,7 МБ, включая все модели. Звук в истории добавляет примерно 2 МБ за минуту.
-
-| Память в Windows | Среднее, МБ | Наблюдавшийся пик, МБ |
-|---|---:|---:|
-| В трее, модель выгружена¹ | 14,5 | 14,8 |
-| Диктовка на ПК¹, два процесса | 82,1 | 100,4 |
-| Тест с моделями из ZIP² | 78,7 | 93,2 |
-
-¹ Частный рабочий набор: `Rech.exe` + `rech-asr.exe`, когда он работает. На установленной версии с прежней локальной моделью. ² Три воспроизведения тестовой фразы в стенде, без микрофона. Полный рабочий набор с разделяемой памятью в тесте ZIP — 111,0 МБ в среднем. Это **другой счётчик**, а не дополнительная память.
-
-[Методика, диапазоны, пиковые значения и задержки →](docs/performance.md) Цифры зависят от компьютера и длительности записи.
-
-Тексты и резервный звук защищает Windows DPAPI текущего пользователя. История — **до 50 записей вместе с черновиками**, не дольше 30 дней. Звук — до 72 часов и 268,4 МБ на весь архив; он может удалиться раньше текста. Очистка идёт при запуске и во время работы. Это не долговременный архив. [Как устроены хранение и защита →](SECURITY.md)
-
-## Обновление и удаление
-
-Установщик не перезаписывает существующую папку `Rech`. Обновления не загружаются автоматически. Перед переносом или удалением выберите «Выход» в трее, сохраните важные тексты и не заменяйте папку `vault`. Для ручного обновления совместимой версии заменяйте только файлы программы и `models`, не запускайте две копии одновременно.
-
-Для удаления уберите задание `Rech-Logon-…` своего пользователя в Планировщике заданий или ярлык «Речь» в `shell:startup`, ярлык «Речь — История» в меню «Пуск» и папку установки. **Удаление `vault` удалит и историю.**
-
-## О проекте
-
-Интерфейс и клавиши — C# / WinForms. Распознавание — отдельный процесс на Rust с [TinyASR](https://github.com/dkaraush/tinyasr/tree/bd8e59900de75a18ce1dc0041d6afb703a53c117). Проект независимый, не является продуктом Telegram. Код, сценарии сборки и сжатые модели доступны здесь. [GNU GPL v3 или новее](LICENSE) · [Модели и сторонние компоненты](THIRD_PARTY_NOTICES.md).
+[Build from source](docs/build.md) · [GPL-3.0-or-later](LICENSE) · [Third-party code and models](THIRD_PARTY_NOTICES.md) · [Report an issue without private audio](https://github.com/dwbidwbitlurp-wq/rech/issues)
