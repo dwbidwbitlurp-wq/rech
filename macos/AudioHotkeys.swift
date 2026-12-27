@@ -168,7 +168,7 @@ private final class Capture {
     // state). A temporarily empty input is not EOF. Flush once on normal stop.
     private func convert(_ input: AVAudioPCMBuffer?) {
         guard !broken, let converter = converter else { return }
-        guard input == nil || converter.inputFormat.isEqual(input?.format),
+        guard input.map({ converter.inputFormat.isEqual($0.format) }) ?? true,
               let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: 4096) else {
             broken = true
             fail(L10n.formatChanged)
@@ -329,12 +329,15 @@ private final class CapsLock {
 
     // Only query the same Caps Lock element, never the CG latch or a key bitmap.
     func isPressed() -> Bool? {
-        var value: Unmanaged<IOHIDValue>?
         guard let element = element else { return nil }
         let source: IOHIDDevice? = IOHIDElementGetDevice(element)
-        guard let device = source, IOHIDDeviceGetValue(device, element, &value) == kIOReturnSuccess,
-              let current = value?.takeUnretainedValue() else { return nil }
-        return IOHIDValueGetIntegerValue(current) != 0
+        guard let device = source else { return nil }
+        // IOHIDDeviceGetValue writes a non-null, unretained reference on success.
+        return withUnsafeTemporaryAllocation(of: Unmanaged<IOHIDValue>.self, capacity: 1) { buffer -> Bool? in
+            guard let slot = buffer.baseAddress,
+                  IOHIDDeviceGetValue(device, element, slot) == kIOReturnSuccess else { return nil }
+            return IOHIDValueGetIntegerValue(slot.pointee.takeUnretainedValue()) != 0
+        }
     }
 
     private func read() -> Bool? {

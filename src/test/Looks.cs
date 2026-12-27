@@ -10,6 +10,7 @@ static class Looks {
         string dir=Path.Combine(Path.GetTempPath(),"Test-"+Guid.NewGuid().ToString("N"));
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         try{
+            Directory.CreateDirectory(dir);
             foreach(string code in new[]{"ru","en"}){
             Ui.Save(dir,code);
             string langDir=Path.Combine(dir,code);Directory.CreateDirectory(langDir);
