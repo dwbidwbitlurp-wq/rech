@@ -3,15 +3,95 @@
 import os
 import subprocess
 import sys
-import threading
+import tempfile
 import time
 from pathlib import Path
 from unittest.mock import patch
+
+# GLib caches the config directory at first use, before Gtk is initialized.
+if __name__ == '__main__' and '--check-login' not in sys.argv:
+    config = tempfile.TemporaryDirectory()
+    os.environ['XDG_CONFIG_HOME'] = config.name
 
 sys.path.insert(0, '/usr/lib/rech')
 import app
 from engine import microphone, transcribe, Take
 from store import MemoryStore
+
+
+def check_login():
+    desktop = app.Desktop()
+    results = []
+
+    def inspect():
+        results.append(desktop.hot == (sys.argv[-1] != 'manual') and not desktop.window.get_visible()
+                       and desktop.take is None and desktop.store is not None)
+        desktop.activate()  # same primary instance, normal manual launch
+        results.append(desktop.window.get_visible())
+        desktop.quit()
+        return False
+
+    with patch.object(app, 'Store', MemoryStore):
+        app.GLib.timeout_add(300, inspect)
+        assert desktop.run(['rech', '--login']) == 0
+    return results
+
+
+def test_autostart():
+    path = app.START
+    assert path == Path(config.name) / 'autostart/rech.desktop'
+    assert app.CONFIG == Path(config.name) / 'rech/settings.json'
+    with patch.object(app.GLib, 'get_user_data_dir', return_value=config.name):
+        previous = app.CONFIG.parent / 'history.sqlite3'
+        previous.parent.mkdir()
+        previous.touch()
+        assert not app.initialize()['autostart'] and not path.exists()
+        previous.unlink()
+        app.CONFIG.unlink()
+    prefs = app.initialize()
+    assert prefs['key'] == 'Caps Lock' and prefs['autostart']
+    assert 'Exec=/usr/bin/rech --login' in path.read_text().splitlines()
+    assert not path.stat().st_mode & 0o077
+    app.save(dict(prefs, autostart=False))
+    assert not app.initialize()['autostart'] and not path.exists()
+    app.write(path, app.LOGIN)
+    assert not app.initialize()['autostart']  # stale entry cannot override opt-out
+    app.save(dict(prefs, autostart=False))
+    app.save(prefs)
+    assert path.read_text() == app.LOGIN
+    path.unlink()
+    assert not app.initialize()['autostart'] and not path.exists()
+    app.write(app.CONFIG, '{"key":"F8"}')  # upgrade, not a new user
+    old = app.initialize()
+    assert old['key'] == 'F8' and not old['autostart'] and not path.exists()
+    app.write(path, app.LEGACY)
+    assert app.initialize()['autostart'] and path.read_text() == app.LOGIN
+    for text in ('[Desktop Entry]\nExec=other\n', app.LOGIN + 'Hidden=true\n',
+                 app.LOGIN + 'X-GNOME-Autostart-enabled=false\n'):
+        app.CONFIG.unlink()
+        app.write(path, text)
+        external = app.initialize()
+        assert not external['autostart']
+        app.save(external)
+        try:
+            app.save(prefs)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError('accepted an external launcher')
+        assert path.read_text() == text
+    path.unlink()
+    with patch.object(app.os, 'replace', side_effect=OSError):
+        before = app.CONFIG.read_bytes()
+        try:
+            app.save(prefs)
+        except OSError:
+            pass
+        else:
+            raise AssertionError('expected atomic save failure')
+        assert app.CONFIG.read_bytes() == before and not path.exists()
+        assert list(app.CONFIG.parent.iterdir()) == [app.CONFIG]
+    app.save(prefs)
 
 
 def test():
@@ -20,6 +100,11 @@ def test():
         assert app.russian('system', code)
     for code in ('en-RU', 'de_DE', 'zh', 'C'):
         assert not app.russian('system', code)
+    test_autostart()
+    for key in ('manual', 'Caps Lock'):
+        app.save(dict(app.load(), key=key))
+        subprocess.run([sys.executable, '-I', __file__, '--check-login', key],
+                       check=True, timeout=10)
     store = MemoryStore()
     pcm = Path(sys.argv[1]).read_bytes()
     take = Take(store, 'en', lambda _: None)
@@ -37,6 +122,7 @@ def test():
     assert desktop.register(None)
     with patch.object(app, 'worker'):
         desktop.activate()
+    assert desktop.window.get_visible()
     desktop.opened(store)
     def pump():
         for _ in range(30):
@@ -76,4 +162,9 @@ def test():
 
 
 if __name__ == '__main__':
-    test()
+    if '--check-login' in sys.argv:
+        assert check_login() == [True, True]
+        print('PASS login: hidden, idle, manual reopen:', sys.argv[-1], flush=True)
+    else:
+        with config:
+            test()

@@ -41,10 +41,14 @@ final class Store: @unchecked Sendable {
     private var records: [Record] = [] // newest first
     private var needsSweep = true
 
+    static func journalDirectory(create: Bool) throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: create)
+            .appendingPathComponent(service).appendingPathComponent("Journal", isDirectory: true)
+    }
+
     convenience init() throws {
-        var dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                               appropriateFor: nil, create: true)
-            .appendingPathComponent(Self.service).appendingPathComponent("Journal", isDirectory: true)
+        var dir = try Self.journalDirectory(create: true)
         let exists = FileManager.default.fileExists(atPath: dir.appendingPathComponent(Self.indexName).path)
         try self.init(root: dir, key: Self.loadKey(create: !exists))
         var flags = URLResourceValues()

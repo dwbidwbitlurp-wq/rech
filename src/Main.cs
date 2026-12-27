@@ -122,11 +122,12 @@ internal sealed class Desktop : ApplicationContext {
     void ShowSettings(){
         // Unlike opening history, never cancel a take or move its insertion target.
         if(!CanConfigure())return;
+        prefs.RefreshLogin(Login.Read);
         if(settings==null){
             settings=new Settings(normal,prefs,Change);
             settings.FormClosed+=delegate{settings=null;};
             settings.Show();
-        }
+        }else settings.Sync();
         if(settings.WindowState==FormWindowState.Minimized)settings.WindowState=FormWindowState.Normal;
         settings.Activate();
     }
@@ -135,6 +136,7 @@ internal sealed class Desktop : ApplicationContext {
         try{prefs.Save(option,index);}
         catch{
             string error=option==Option.Display || option==Option.Speech?Ui.LanguageError:Ui.SettingError;
+            if(option==Option.Startup){error=Ui.LoginError;if(settings!=null)settings.Sync();}
             if(settings!=null)settings.Warn(error);
             if(settings==null || !settings.ContainsFocus)Alert(error,true);
             return;

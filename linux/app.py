@@ -3,7 +3,7 @@
 import json
 import math
 import os
-import secrets
+import stat
 import sys
 import tempfile
 import threading
@@ -24,6 +24,40 @@ OPTIONS = dict(ui=('system', 'ru', 'en'), speech=LANGUAGES, theme=('dark', 'ligh
 CONFIG = Path(GLib.get_user_config_dir()) / 'rech/settings.json'
 START = Path(GLib.get_user_config_dir()) / 'autostart/rech.desktop'
 
+# Recognize only our exact entries. Even a single added Hidden=true or
+# X-GNOME-Autostart-enabled=false makes the file user-managed.
+LEGACY = """[Desktop Entry]
+Type=Application
+Name=Rech
+Name[ru]=Речь
+Comment=Offline dictation
+Comment[ru]=Локальная диктовка
+Exec=/usr/bin/rech
+Icon=rech
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+StartupNotify=false
+"""
+LOGIN = LEGACY.replace('Exec=/usr/bin/rech', 'Exec=/usr/bin/rech --login')
+
+
+def entry():
+    try:
+        if START.parent.is_symlink():
+            return 'external'
+        info = START.lstat()
+        if (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                and info.st_size <= len(LOGIN.encode())):
+            data = START.read_bytes()
+            for known in (LOGIN, LEGACY):
+                if data == known.encode():
+                    return known
+    except FileNotFoundError:
+        return None
+    except OSError:
+        pass
+    return 'external'
+
 
 def russian(pref, locale):
     if pref != 'system':
@@ -36,18 +70,63 @@ def load():
     try:
         prefs = json.loads(CONFIG.read_text())
     except (OSError, ValueError):
-        prefs = {}
-    return {k: prefs[k] if isinstance(prefs, dict) and prefs.get(k) in choices else choices[0]
-            for k, choices in OPTIONS.items()}
+        prefs = None
+    if not isinstance(prefs, dict):
+        prefs = {'autostart': False}
+    result = {k: prefs[k] if prefs.get(k) in choices else choices[0]
+              for k, choices in OPTIONS.items()}
+    result['autostart'] = prefs.get('autostart', True) is True and entry() in (LOGIN, LEGACY)
+    return result
 
 
-def write(path, content):
+def write(path, content, *, create=False):
+    if path.parent.is_symlink() or not path.is_absolute():
+        raise OSError('Unsafe configuration directory')
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
-        f.write(content.encode())
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(f.name, path)
+    f = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    published = False
+    try:
+        with f:
+            f.write(content.encode())
+            f.flush()
+            os.fsync(f.fileno())
+        if create:
+            os.link(f.name, path)  # publish atomically, never replace an existing entry
+        else:
+            os.replace(f.name, path)
+            published = True
+    finally:
+        if not published:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def initialize():
+    # Commit the first-run marker before publishing the desktop entry. Never
+    # infer a fresh installation from a missing autostart entry alone.
+    prefs = load()
+    current = entry()
+    if not os.path.lexists(CONFIG):
+        # 2.3.0 could have a journal but no preferences file.
+        previous = Path(GLib.get_user_data_dir()) / 'rech/history.sqlite3'
+        prefs['autostart'] = current in (LOGIN, LEGACY) or (current is None and not previous.exists())
+        write(CONFIG, json.dumps(prefs), create=True)
+        if current is None and prefs['autostart']:
+            write(START, LOGIN, create=True)
+    if current == LEGACY and prefs['autostart'] and entry() == LEGACY:
+        write(START, LOGIN)
+    return prefs
+
+
+def save(prefs):
+    current = entry()
+    if prefs['autostart'] and current == 'external':
+        raise FileExistsError
+    write(CONFIG, json.dumps(prefs))
+    if prefs['autostart']:
+        if current is None:
+            write(START, LOGIN, create=True)
+    elif current in (LOGIN, LEGACY) and entry() == current:
+        START.unlink(missing_ok=True)
 
 
 def button(text, call):
@@ -132,7 +211,9 @@ class Strip(Gtk.Window):
 
 class Desktop(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id='org.rechdictation.desktop', flags=Gio.ApplicationFlags.FLAGS_NONE)
+        super().__init__(application_id='org.rechdictation.desktop', flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.add_main_option('login', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             'Start in background at login', None)
         self.prefs = load()
         self.take = self.target = self.keys = self.store = self.window = None
         self.busy = self.temporary = self.exiting = False
@@ -142,10 +223,25 @@ class Desktop(Gtk.Application):
     def tr(self, ru, en):
         return ru if russian(self.prefs['ui'], GLib.get_language_names()[0]) else en
 
+    def do_command_line(self, command):
+        if command.get_options_dict().contains('login'):
+            if not self.window and self.prefs['autostart'] and entry() == LOGIN:
+                self.open_history(background=True)
+        else:
+            self.activate()
+        return 0
+
     def do_activate(self):
         if self.window:
             self.window.present()
             return
+        try:
+            self.prefs = initialize()
+        except OSError:
+            self.prefs = load()
+        self.open_history(background=False)
+
+    def open_history(self, background):
         self.window = Gtk.ApplicationWindow(application=self)
         self.window.set_default_size(488, 520)
         self.window.set_border_width(18)
@@ -156,13 +252,31 @@ class Desktop(Gtk.Application):
         self.css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(), self.css,
                                                   Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.build()
+        self.build(background)
+        if background:
+            self.bind()
+            # Without a global shortcut (e.g. Wayland), normal app activation
+            # over the session bus still opens this instance. Never leave an
+            # unreachable hidden application if neither mechanism is present.
+            if not self.hot and self.get_dbus_connection() is None:
+                self.window.destroy()
+                self.window = None
+                return
+            GLib.timeout_add_seconds(30, self.login_timeout)
         self.message(self.tr('Открываю историю…', 'Opening history…'))
         worker(Store, self.opened)
         GLib.timeout_add_seconds(900, self.maintain)
 
+    def login_timeout(self):
+        if not self.store and not self.window.get_visible():
+            self.quit()
+        return False
+
     def opened(self, store):
         if store is None:
+            if not self.window.get_visible():
+                self.quit()
+                return
             t = self.tr
             prompt = Gtk.MessageDialog(transient_for=self.window, modal=True,
                                        message_type=Gtk.MessageType.WARNING,
@@ -180,7 +294,8 @@ class Desktop(Gtk.Application):
                 return
             self.temporary, store = True, MemoryStore()
         self.store = store
-        self.bind()
+        if not self.keys:
+            self.bind()
         self.refresh()
         self.message('')
 
@@ -193,7 +308,7 @@ class Desktop(Gtk.Application):
         self.hint.set_text((self.tr('Удерживать ', 'Hold ') + self.keys.label) if self.hot else
                            self.tr('Ручная запись', 'Manual recording'))
 
-    def build(self):
+    def build(self, background=False):
         t = self.tr
         dark = self.prefs['theme'] == 'dark'
         bg, card, fg, dim = (('#17181a', '#25272a', '#f3f4f5', '#b9bdc6') if dark else
@@ -237,7 +352,9 @@ class Desktop(Gtk.Application):
         self.feed.set_name('feed')
         scroll.add(self.feed)
         layout.pack_start(scroll, True, True, 0)
-        self.window.show_all()
+        layout.show_all()
+        if not background:
+            self.window.show()
         self.refresh()
 
     def message(self, text):
@@ -271,18 +388,20 @@ class Desktop(Gtk.Application):
             grid.attach(menu, 1, i, 1, 1)
             fields[key] = menu
         auto = Gtk.CheckButton(label=t('Запускать при входе', 'Start at login'))
-        auto.set_active(START.exists())
+        current = entry()
+        was_active = self.prefs['autostart'] and current in (LOGIN, LEGACY)
+        auto.set_active(was_active)
+        auto.set_sensitive(current != 'external')
+        if current == 'external':
+            auto.set_tooltip_text(t('Автозапуск управляется вне приложения', 'Managed outside Rech'))
         grid.attach(auto, 0, len(rows), 2, 1)
         dialog.show_all()
         self.busy = True
         if dialog.run() == Gtk.ResponseType.OK:
             new = {k: v.get_active_id() for k, v in fields.items()}
+            new['autostart'] = auto.get_active() and (not was_active or entry() == current)
             try:
-                write(CONFIG, json.dumps(new))
-                if auto.get_active():
-                    write(START, Path('/usr/share/applications/rech.desktop').read_text())
-                else:
-                    START.unlink(missing_ok=True)
+                save(new)
                 self.prefs = new
                 self.build()
                 self.bind()

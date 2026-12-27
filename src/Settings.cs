@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Rech {
-internal enum Option { Shortcut, Speech, Display, Appearance, Insert, Captions }
+internal enum Option { Shortcut, Speech, Display, Appearance, Insert, Captions, Startup }
 
 // Both the tray and the window read the same committed values. Opening either is read-only.
 internal sealed class Preferences {
@@ -18,6 +18,10 @@ internal sealed class Preferences {
     public bool Light {get;private set;}
     public bool Insert {get;private set;}
     public bool Captions {get;private set;}
+    public bool? AtLogin {get;private set;}
+    public void RefreshLogin(Func<string,bool> read){
+        try{AtLogin=read(root);}catch{AtLogin=null;}
+    }
     public string Language {get;private set;}
     public Preferences(string folder){
         root=folder;
@@ -72,6 +76,7 @@ internal sealed class Preferences {
             case Option.Appearance:return Light?1:0;
             case Option.Insert:return Insert?1:0;
             case Option.Captions:return Captions?1:0;
+            case Option.Startup:return AtLogin==true?1:0;
             default:throw new ArgumentOutOfRangeException("option");
         }
     }
@@ -83,6 +88,7 @@ internal sealed class Preferences {
             case Option.Appearance:return Ui.Appearance;
             case Option.Insert:return Ui.AutoInsert;
             case Option.Captions:return Ui.Captions;
+            case Option.Startup:return Ui.LoginLabel;
             default:throw new ArgumentOutOfRangeException("option");
         }
     }
@@ -109,6 +115,11 @@ internal sealed class Preferences {
             case Option.Display:Ui.Save(root,display[index]);break;
             case Option.Insert:
                 Ui.WritePreference(Path.Combine(root,"no-insert"),index==1?null:"1");Insert=index==1;break;
+            case Option.Startup:
+                if(!AtLogin.HasValue)throw new InvalidOperationException();
+                try{Login.Set(root,index==1);}finally{RefreshLogin(Login.Read);}
+                if(AtLogin!=(index==1))throw new IOException();
+                break;
             case Option.Captions:
                 Ui.WritePreference(Path.Combine(root,"no-captions"),index==1?null:"1");Captions=index==1;break;
         }
@@ -146,14 +157,14 @@ internal sealed class MenuRenderer : ToolStripProfessionalRenderer {
 internal sealed class Settings : Form {
     [DllImport("user32")]static extern bool ReleaseCapture();
     [DllImport("user32")]static extern IntPtr SendMessage(IntPtr w,int msg,IntPtr wp,IntPtr lp);
-    const int W=462,H=410,Column=236,Field=202;
+    const int W=462,H=456,Column=236,Field=202;
     readonly Preferences prefs;
     readonly Action<Option,int> change;
     readonly float z;
     readonly Font heading,regular,button,small;
     readonly Picker hold,speech,display;
     readonly Flat dark,light,close;
-    readonly Switch insert,captions;
+    readonly Switch insert,captions,startup;
     bool busy;
     string error;
     int U(int n){return (int)Math.Round(z*n);}
@@ -171,6 +182,7 @@ internal sealed class Settings : Form {
         hold=AddPicker(Option.Shortcut,66);speech=AddPicker(Option.Speech,116);display=AddPicker(Option.Display,166);
         dark=AddTheme(0,Column);light=AddTheme(1,Column+104);
         insert=AddSwitch(Option.Insert,274);captions=AddSwitch(Option.Captions,320);
+        startup=AddSwitch(Option.Startup,366);
         close=new Flat("","cross",delegate{Close();}){Bounds=Rect(W-50,14,32,32)};
         Controls.Add(close);
         MouseDown+=delegate(object sender,MouseEventArgs e){
@@ -200,12 +212,14 @@ internal sealed class Settings : Form {
         dark.AccessibleName=Ui.Appearance+": "+dark.Text;light.AccessibleName=Ui.Appearance+": "+light.Text;
         insert.Text=Ui.AutoInsert;insert.Checked=prefs.Insert;
         captions.Text=Ui.Captions;captions.Checked=prefs.Captions;
+        startup.Text=prefs.AtLogin.HasValue?Ui.LoginLabel:Ui.LoginUnknown;
+        startup.Checked=prefs.AtLogin==true;startup.Enabled=!busy && prefs.AtLogin.HasValue;
         Invalidate(true);
     }
     public void Warn(string message){error=message;Invalidate();}
     public void SetBusy(bool value){
         busy=value;
-        foreach(Control c in Controls)if(c!=close)c.Enabled=!busy;
+        foreach(Control c in Controls)if(c!=close)c.Enabled=!busy && (c!=startup || prefs.AtLogin.HasValue);
         Invalidate(true);
     }
     protected override bool ProcessCmdKey(ref Message m,Keys key){
@@ -222,7 +236,7 @@ internal sealed class Settings : Form {
         PaintKit.String(g,Ui.Interface,regular,fg,U(22),display.Top,U(210),display.Height);
         PaintKit.String(g,Ui.Appearance,regular,fg,U(22),dark.Top,U(210),dark.Height);
         using(var pen=new Pen(PaintKit.Edge))g.DrawLine(pen,U(24),U(265),U(W-24),U(265));
-        PaintKit.String(g,busy?Ui.SettingsBusy:(error??Ui.SettingsHint),small,!busy && error!=null?PaintKit.Orange:PaintKit.Quiet,U(12),U(368),U(W-24),U(28),true);
+        PaintKit.String(g,busy?Ui.SettingsBusy:(error??Ui.SettingsHint),small,!busy && error!=null?PaintKit.Orange:PaintKit.Quiet,U(12),U(414),U(W-24),U(28),true);
     }
     protected override void Dispose(bool disposing){
         base.Dispose(disposing);

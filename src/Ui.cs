@@ -85,6 +85,9 @@ internal static class Ui {
     public static string LanguageError {get{return T("Язык не сохранён","Could not save the language");}}
     public static string AutoInsert {get{return T("Вставлять в исходное окно","Insert into the original window");}}
     public static string SettingError {get{return T("Не удалось сохранить настройку","Could not save the setting");}}
+    public static string LoginLabel {get{return T("Запускать при входе","Start at login");}}
+    public static string LoginUnknown {get{return T("Автозапуск недоступен","Login setting unavailable");}}
+    public static string LoginError {get{return T("Не удалось изменить автозапуск","Could not change login setting");}}
     public static string Captions {get{return T("Показывать текст при диктовке","Show text while dictating");}}
     public static string Pause {get{return T("Пауза","Pause");}}
     public static string Paused {get{return T("Речь  ·  на паузе","Rech  ·  paused");}}

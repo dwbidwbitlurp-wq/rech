@@ -25,6 +25,7 @@ static class Looks {
             using(var icon=new Icon("rech.ico")){
                 var prefs=new Preferences(langDir);
                 prefs.Save(Option.Speech,3);
+                prefs.RefreshLogin(delegate{return true;});
                 using(var form=new Settings(icon,prefs,delegate{})){
                     form.ShowInTaskbar=false;form.Location=new Point(-20000,-20000);form.Show();
                     Shot(form,"settings-dark-"+code);

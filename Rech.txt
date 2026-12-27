@@ -1,4 +1,4 @@
-﻿Rech 2.3.0   /   Voice dictation for Windows
+﻿Rech 2.3.1   /   Voice dictation for Windows
 Русская инструкция: Речь.txt
 
 Installation
@@ -41,7 +41,7 @@ After installation, history is stored in %LOCALAPPDATA%\Rech\vault. Windows DPAP
 
 Startup and portable use
 
-To disable startup, disable your Rech-Logon-… task in Task Scheduler or remove the Rech or Речь shortcut from shell:startup. Shortcut names depend on the language used during installation.
+Start at login is checked by default in Setup. To turn it off or on later, open History → Settings → Start at login. This affects the next sign-in, not the current session. It does not start recording. Portable copies do not register automatically. If Windows has disabled a shortcut, check Settings → Apps → Startup. Disable startup before moving or removing Rech.
 
 To run without installing, open Rech.exe in the extracted folder. The vault folder will be next to the executable. Do not run Rech from a shared drive or a cloud-synced folder. Choose Exit from the tray menu before moving or removing the app.
 

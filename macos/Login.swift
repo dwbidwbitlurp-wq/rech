@@ -16,9 +16,15 @@ enum Login {
         // Do not register a temporary path (e.g. Gatekeeper translocation).
         let path = Bundle.main.bundleURL.resolvingSymlinksInPath().path
         guard path.hasPrefix("/Applications/") || path.hasPrefix(NSHomeDirectory() + "/Applications/") else { return }
+        // Do not reinterpret an earlier installation's absent login item as
+        // consent. This runs before Store opens or creates the journal.
+        let oldPreferences = ["language", "theme", "uiLanguage", "capsLockEnabled"]
+            .contains { defaults.object(forKey: $0) != nil }
+        let journal = try Store.journalDirectory(create: false)
+        let existing = oldPreferences || FileManager.default.fileExists(atPath: journal.path)
         let service = SMAppService.mainApp
         defaults.set(true, forKey: key)
-        if firstLaunch(handled: false, status: service.status) { try service.register() }
+        if firstLaunch(handled: existing, status: service.status) { try service.register() }
     }
 
     static func toggle() throws {
@@ -37,6 +43,6 @@ enum Login {
             precondition(!firstLaunch(handled: true, status: state))
             if state != .notRegistered { precondition(!firstLaunch(handled: false, status: state)) }
         }
-        print("PASS login policy: initial opt-in, no repeat after opt-out or pending approval")
+        print("PASS login policy: initial default, no repeat after opt-out or pending approval")
     }
 }

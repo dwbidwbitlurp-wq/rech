@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Windows.Forms;
 using System.Threading;
 
 namespace Rech {
@@ -13,7 +14,38 @@ internal static class Localization {
         if(!ok)throw new Exception("FAIL: "+label);
         Console.WriteLine("OK: "+label);
     }
+    internal sealed class TestTask { public bool Enabled {get;set;} }
+    static void TestLogin(string root){
+        // Only ordinary files in our temporary directory, never the real login folder.
+        var path=Path.Combine(root,"Речь.lnk");
+        var exe=Path.Combine(root,"Rech.exe");
+        File.WriteAllText(exe,"");
+        var t=new TestTask();
+        var state=new Login.State{Exe=exe,Free=path};
+        state.Tasks.Add(t);
+        Login.Apply(state,true);
+        Check(t.Enabled && !File.Exists(path),"existing task preferred over a new link");
+        state.Enabled=true;
+        Login.Apply(state,false);
+        Check(!t.Enabled,"turn off existing task");
+        state=new Login.State{Exe=exe,Free=path,Blocked=true};
+        try{Login.Apply(state,true);throw new Exception("blocked startup changed");}
+        catch(UnauthorizedAccessException){}
+        state.Blocked=false;
+        Login.Apply(state,true);
+        Check(File.Exists(path),"create test shortcut outside startup");
+        state.Links.Add(path);state.Enabled=true;
+        state.Exe=Path.Combine(root,"Other.exe");
+        try{Login.Apply(state,false);throw new Exception("foreign link removed");}
+        catch(IOException){}
+        Check(File.Exists(path),"other target untouched");
+        state.Exe=exe;
+        Login.Apply(state,false);
+        Check(!File.Exists(path),"remove own test shortcut");
+        File.Delete(exe);
+    }
     static void Run(string root){
+        TestLogin(root);
         foreach(string tag in new[]{"ru","uk-UA","be-BY","kk-KZ","ky-KG","uz-Latn-UZ","hy-AM","az-Cyrl-AZ","tg-Cyrl-TJ","tk-TM"})
             Check(Ui.UsesRussian(tag),tag+" -> ru");
         foreach(string tag in new[]{"en-RU","en","de-DE","ka-GE","zh-Hant",""})
@@ -73,7 +105,14 @@ internal static class Localization {
             Check(next.Shortcut==key && next.Light==(key%2==1) && next.Language=="uk","saved shortcut/theme "+key);
         }
         using(var form=new Settings(null,prefs,delegate{})){
-            form.SetBusy(true);form.SetBusy(false);form.Sync();
+            prefs.RefreshLogin(delegate{return true;});form.Sync();
+            var startup=form.Controls.OfType<CheckBox>().Single(c=>c.Text==Ui.LoginLabel);
+            Check(startup.Checked && startup.Enabled,"start at login registered");
+            prefs.RefreshLogin(delegate{return false;});form.Sync();
+            Check(!startup.Checked && startup.Enabled,"start at login disabled");
+            prefs.RefreshLogin(delegate{throw new UnauthorizedAccessException();});form.Sync();
+            form.SetBusy(true);form.SetBusy(false);
+            Check(!startup.Enabled && startup.Text==Ui.LoginUnknown,"no false registration on denial");
             using(var image=new System.Drawing.Bitmap(form.Width,form.Height))
                 form.DrawToBitmap(image,new System.Drawing.Rectangle(0,0,form.Width,form.Height));
         }
