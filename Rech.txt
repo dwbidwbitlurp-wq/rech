@@ -11,6 +11,10 @@ Setup and the app select their interface languages independently. Both default t
 
 Recognition language is a separate setting. Select English, Russian, Ukrainian or Auto to detect one of the three. Rech transcribes speech; it does not translate it.
 
+Settings
+
+Press Ctrl + Caps Lock, then choose the gear in History. Choose Caps Lock (default), F8, F9, Ctrl + F8 or Ctrl + Space. Hold the shortcut to talk, then release all keys. Choose dark (default) or light, change the two languages independently, and turn insertion or captions on or off. Settings save immediately.
+
 Dictation and history
 
 Click in a text field. Hold Caps Lock, wait for the bar to appear, then speak. Release the key to stop the microphone and let Rech insert the text. Rech never presses Enter or sends messages. A short tap toggles Caps Lock without recording. Dictation starts after about 185 ms.

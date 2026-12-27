@@ -137,6 +137,7 @@ class Desktop(Gtk.Application):
         self.take = self.target = self.keys = self.store = self.window = None
         self.busy = self.temporary = self.exiting = False
         self.hot = False
+        self.key_started = False
 
     def tr(self, ru, en):
         return ru if russian(self.prefs['ui'], GLib.get_language_names()[0]) else en
@@ -186,7 +187,7 @@ class Desktop(Gtk.Application):
     def bind(self):
         if self.keys:
             self.keys.close()
-        self.keys = Hotkeys(lambda: self.start(True), self.release, self.cancel, self.window.present)
+        self.keys = Hotkeys(lambda: self.start(True), self.hot_release, self.cancel, self.window.present)
         self.keys.preference = self.prefs['key']
         self.hot = self.prefs['key'] != 'manual' and self.keys.install()
         self.hint.set_text((self.tr('Удерживать ', 'Hold ') + self.keys.label) if self.hot else
@@ -291,6 +292,8 @@ class Desktop(Gtk.Application):
         dialog.destroy()
         self.busy = False
         self.refresh()
+        if self.exiting:
+            self.quit()
 
     def refresh(self):
         t = self.tr
@@ -356,7 +359,9 @@ class Desktop(Gtk.Application):
         def decode():
             text = transcribe(self.store.audio(entry.id), self.prefs['speech'], lambda text: None)
             if text:
-                self.store.save(entry.id, text, 'done')
+                # Preserve a previous transcript if a new language changes it.
+                key = self.store.begin() if entry.text and entry.text != text else entry.id
+                self.store.save(key, text, 'done')
             return text
         self.busy = True
         self.refresh()
@@ -380,6 +385,7 @@ class Desktop(Gtk.Application):
         if self.busy or not self.store:
             return
         self.busy = True
+        self.key_started = hot
         self.target = Target() if hot and self.prefs['insert'] == 'yes' else None
         take = Take(self.store, self.prefs['speech'], lambda s: GLib.idle_add(self.partial, take, s))
         self.hud.take = self.take = take
@@ -400,6 +406,10 @@ class Desktop(Gtk.Application):
         if self.take is not take or not self.target:
             return False
         return self.target.check()
+
+    def hot_release(self):
+        if self.key_started:
+            self.release()
 
     def release(self):
         if self.take:
@@ -423,6 +433,7 @@ class Desktop(Gtk.Application):
         self.busy = False
         self.refresh()
         if not take or not take.saved:
+            self.exiting = False
             self.message(t('Ошибка сохранения. Скопируйте текст: ', 'Save failed. Copy this text: ') + (take.text if take else ''))
             self.window.present()
         elif take.draft:

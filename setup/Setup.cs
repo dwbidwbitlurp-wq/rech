@@ -288,11 +288,19 @@ internal static class Installer
 
     static void Clean(string dir, Item[] files, int created)
     {
-        try {
-            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return;
-            for (int i = 0; i < created; i++) File.Delete(Path.Combine(dir, files[i].Name));
-            Directory.Delete(dir, false);
-        } catch (Exception) { /* Never recurse or remove unknown files. */ }
+        // Scanner handles can transiently block cleanup. Retry only our own files,
+        // never recurse and never follow a replaced staging directory.
+        for (int attempt = 0; attempt < 6; attempt++) {
+            try {
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return;
+                for (int i = 0; i < created; i++) File.Delete(Path.Combine(dir, files[i].Name));
+                Directory.Delete(dir, false);
+                return;
+            } catch (DirectoryNotFoundException) { return; }
+              catch (IOException) { }
+              catch (UnauthorizedAccessException) { }
+            Thread.Sleep(20 << attempt);
+        }
     }
 
     internal static SetupText Install(bool auto, bool russian)

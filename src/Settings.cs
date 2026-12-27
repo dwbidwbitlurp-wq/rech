@@ -29,7 +29,7 @@ internal sealed class Preferences {
             if(Array.IndexOf(speech,code)>=0)Language=code;
         }catch(IOException){}catch(UnauthorizedAccessException){}
         try {
-            foreach(var line in Lines()){
+            foreach(var line in Read(FileName).Split('\r','\n')){
                 int key;
                 if(line.StartsWith("shortcut=",StringComparison.Ordinal) && int.TryParse(line.Substring(9),out key) && key>=0 && key<keys.Length)Shortcut=key;
                 if(line=="theme=light" || line=="theme=dark")Light=line=="theme=light";
@@ -38,17 +38,29 @@ internal sealed class Preferences {
     }
     string Read(string name){
         var file=new FileInfo(Path.Combine(root,name));
-        if(!file.Exists)return "";
-        if((file.Attributes&FileAttributes.ReparsePoint)!=0 || file.Length>4096)throw new IOException();
-        return File.ReadAllText(file.FullName);
+        try {
+            if((File.GetAttributes(file.FullName)&FileAttributes.ReparsePoint)!=0 || file.Length>4096)throw new IOException();
+            return File.ReadAllText(file.FullName);
+        }catch(FileNotFoundException){return "";}
     }
-    string[] Lines(){return Read(FileName).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);}
     void Update(string prefix,string value){
-        // Re-read before updating: keep the other option and any unrecognized entries.
-        var lines=new System.Collections.Generic.List<string>(Lines());
-        lines.RemoveAll(line=>line.StartsWith(prefix,StringComparison.Ordinal));
-        lines.Add(prefix+value);
-        string text=String.Join("\r\n",lines)+"\r\n";
+        // Re-read before updating. Preserve unrelated lines, including comments and blank lines.
+        string text=Read(FileName),entry=prefix+value;
+        var separators=new[]{'\r','\n'};
+        int start=0;bool found=false;
+        while(start<text.Length){
+            int end=text.IndexOfAny(separators,start);
+            if(end<0)end=text.Length;
+            if(text.IndexOf(prefix,start,end-start,StringComparison.Ordinal)==start){
+                text=text.Remove(start,end-start).Insert(start,entry);
+                end=start+entry.Length;found=true;
+            }
+            start=end+1;
+        }
+        if(!found){
+            if(text.Length>0 && text[text.Length-1]!='\n' && text[text.Length-1]!='\r')text+="\r\n";
+            text+=entry+"\r\n";
+        }
         if(System.Text.Encoding.UTF8.GetByteCount(text)>4096)throw new IOException();
         Ui.WritePreference(Path.Combine(root,FileName),text);
     }
@@ -77,8 +89,8 @@ internal sealed class Preferences {
     public static string[] Choices(Option option){
         switch(option){
             case Option.Shortcut:return keys;
-            case Option.Speech:return Array.ConvertAll(speech,Ui.SpeechLanguage);
-            case Option.Display:return Array.ConvertAll(display,Ui.InterfaceLanguage);
+            case Option.Speech:return Array.ConvertAll<string,string>(speech,Ui.SpeechLanguage);
+            case Option.Display:return Array.ConvertAll<string,string>(display,Ui.InterfaceLanguage);
             case Option.Appearance:return new[]{Ui.Dark,Ui.Light};
             default:return null;
         }
@@ -184,7 +196,7 @@ internal sealed class Settings : Form {
         hold.Sync(prefs);speech.Sync(prefs);display.Sync(prefs);
         dark.Text=Ui.Dark;light.Text=Ui.Light;
         dark.Primary=!prefs.Light;light.Primary=prefs.Light;
-        dark.BackColor=light.BackColor=PaintKit.Tile;
+        dark.Active=prefs.Light;light.Active=!prefs.Light;
         dark.AccessibleName=Ui.Appearance+": "+dark.Text;light.AccessibleName=Ui.Appearance+": "+light.Text;
         insert.Text=Ui.AutoInsert;insert.Checked=prefs.Insert;
         captions.Text=Ui.Captions;captions.Checked=prefs.Captions;
@@ -210,7 +222,7 @@ internal sealed class Settings : Form {
         PaintKit.String(g,Ui.Interface,regular,fg,U(22),display.Top,U(210),display.Height);
         PaintKit.String(g,Ui.Appearance,regular,fg,U(22),dark.Top,U(210),dark.Height);
         using(var pen=new Pen(PaintKit.Edge))g.DrawLine(pen,U(24),U(265),U(W-24),U(265));
-        PaintKit.String(g,busy?Ui.SettingsBusy:error??Ui.SettingsHint,small,!busy && error!=null?PaintKit.Orange:PaintKit.Quiet,U(12),U(368),U(W-24),U(28),true);
+        PaintKit.String(g,busy?Ui.SettingsBusy:(error??Ui.SettingsHint),small,!busy && error!=null?PaintKit.Orange:PaintKit.Quiet,U(12),U(368),U(W-24),U(28),true);
     }
     protected override void Dispose(bool disposing){
         base.Dispose(disposing);
@@ -247,7 +259,7 @@ internal sealed class Settings : Form {
             return base.ProcessCmdKey(ref m,key);
         }
         protected override void OnEnabledChanged(EventArgs e){
-            if(!Enabled)list.Close();base.OnEnabledChanged(e);
+            if(!Enabled && list.Visible)list.Close();base.OnEnabledChanged(e);
         }
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;PaintKit.Setup(g);g.Clear(Parent.BackColor);float s=Height/36f;

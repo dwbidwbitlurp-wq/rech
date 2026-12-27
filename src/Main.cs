@@ -109,9 +109,12 @@ internal sealed class Desktop : ApplicationContext {
         var item=new ToolStripMenuItem{Tag=option};menu.Items.Add(item);
         var choices=Preferences.Choices(option);
         if(choices==null)item.Click+=delegate{Change(option,1-prefs.Selected(option));};
-        else for(int i=0;i<choices.Length;i++){
-            int index=i;
-            item.DropDownItems.Add("",null,delegate{Change(option,index);});
+        else {
+            item.DropDown.Renderer=menu.Renderer;
+            for(int i=0;i<choices.Length;i++){
+                int index=i;
+                item.DropDownItems.Add("",null,delegate{Change(option,index);});
+            }
         }
         return item;
     }
@@ -132,7 +135,8 @@ internal sealed class Desktop : ApplicationContext {
         try{prefs.Save(option,index);}
         catch{
             string error=option==Option.Display || option==Option.Speech?Ui.LanguageError:Ui.SettingError;
-            if(settings!=null && settings.ContainsFocus)settings.Warn(error);else Alert(error,true);
+            if(settings!=null)settings.Warn(error);
+            if(settings==null || !settings.ContainsFocus)Alert(error,true);
             return;
         }
         switch(option){
@@ -198,12 +202,13 @@ internal sealed class Desktop : ApplicationContext {
         hidden=false;modifiersAt=0;
         try {
             target=new Target(prefs.Insert);
-            take=new Take(vault,prefs.Language);SettingsBusy(true);hooks.ChangedTarget=false;hooks.Active=true;
+            take=new Take(vault,prefs.Language);hooks.ChangedTarget=false;hooks.Active=true;
             tray.Icon=active;tray.Text=Ui.TrayRecording;
             strip.AnchorHere();tick.Start();if(hooks.Down){
                 var original=hooks;int stroke=original.Stroke;
                 take.Start(delegate{return original.Down && original.Stroke==stroke;});
             }else Stop(true);
+            SettingsBusy(true);
             if(history!=null)history.SetBusy(true,Ui.RecordingNow);
             Update();
         }catch {if(take!=null) {take.MicError=true;Stop(true);}else{if(target!=null)target.Dispose();target=null;Alert(Ui.DraftError,true);}}

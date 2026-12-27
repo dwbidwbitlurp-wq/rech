@@ -65,6 +65,18 @@ internal static class Localization {
                 Check(strip.Text==Ui.App && alert.Width>idle.Width,code+" overlay rendered in memory");
         }
         Check(File.ReadAllText(speech)=="uk","recognition unchanged");
+        var prefs=new Preferences(root);
+        Check(!prefs.Light && prefs.Shortcut==0,"dark and hold Caps Lock by default");
+        foreach(int key in new[]{1,2,3,4,0}){
+            prefs.Save(Option.Shortcut,key);prefs.Save(Option.Appearance,key%2);
+            var next=new Preferences(root);
+            Check(next.Shortcut==key && next.Light==(key%2==1) && next.Language=="uk","saved shortcut/theme "+key);
+        }
+        using(var form=new Settings(null,prefs,delegate{})){
+            form.SetBusy(true);form.SetBusy(false);form.Sync();
+            using(var image=new System.Drawing.Bitmap(form.Width,form.Height))
+                form.DrawToBitmap(image,new System.Drawing.Rectangle(0,0,form.Width,form.Height));
+        }
     }
     [STAThread] static int Main(){
         string dir=Path.Combine(Path.GetTempPath(),"RechUi-"+Guid.NewGuid().ToString("N"));
