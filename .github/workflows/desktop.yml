@@ -55,6 +55,7 @@ jobs:
       shell: cmd
       run: |
         call build.cmd || exit /b 1
+        call src\test\compile.cmd Looks || exit /b 1
         call src\test\compile.cmd ShortcutTest || exit /b 1
         call src\test\compile.cmd Localization || exit /b 1
         call src\test\compile.cmd NativeTest || exit /b 1

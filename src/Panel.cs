@@ -130,16 +130,24 @@ internal sealed class Strip : Form {
         if(string.IsNullOrWhiteSpace(s))return;
         using(var probe=new Bitmap(1,1))using(var g=Graphics.FromImage(probe)){
             PaintKit.Setup(g,true);
-            if(s.Length>220)s="… "+s.Substring(s.Length-220);
             s=s.Replace('\n',' ').Replace('\r',' ').Trim();
+            // Single-line tail for every state. Slice at grapheme boundaries, not UTF-16 halves.
             int max=Cap-30;
-            while(g.MeasureString(s,text,max).Height>text.GetHeight(g)*2.1f && s.Length>8){
-                int p=s.IndexOf(' ',4);if(p<0||p>26)p=6;
-                s="… "+s.Substring(p+1);
+            if(s.Length>240){int start=s.Length-240;if(char.IsLowSurrogate(s[start]))start++;s="… "+s.Substring(start);}
+            if(g.MeasureString(s,text).Width>max){
+                int[] cuts=System.Globalization.StringInfo.ParseCombiningCharacters(s);
+                int lo=1, hi=cuts.Length;
+                while(lo<hi){int mid=(lo+hi)/2;
+                    if(g.MeasureString("… "+s.Substring(cuts[mid]),text).Width>max)lo=mid+1;else hi=mid;
+                }
+                int at=lo<cuts.Length?cuts[lo]:s.Length;
+                int space=s.IndexOf(' ',at);
+                if(space>=at && space-at<12 && space+1<s.Length)at=space+1;
+                s="… "+s.Substring(at);
             }
             caption=s;var line=g.MeasureString(s,text);
             cw=Math.Min(Cap,(int)Math.Ceiling(line.Width)+32);cw+=(cw%2);
-            ch=line.Width+3>max?64:42;
+            ch=HeightBar;
         }
     }
     Bitmap Canvas(int w,int h){width=w;height=h;return new Bitmap((int)Math.Ceiling(w*zoom),(int)Math.Ceiling(h*zoom),PixelFormat.Format32bppPArgb);}
@@ -161,7 +169,7 @@ internal sealed class Strip : Form {
         // Both the caption and its background are cached between animation frames.
         if(surface!=null&&previous==next&&layerLight==Theme.Light)return;
         layerLight=Theme.Light;
-        Measure(next);int w=ch==0?Pill:Math.Max(Pill,32+cw),h=ch==0?HeightBar:ch;
+        Measure(next);int w=ch==0?Pill:Math.Max(Pill,32+cw),h=HeightBar;
         width=2*Pad+w;height=2*Pad+h;
         int px=(int)Math.Ceiling(width*zoom),py=(int)Math.Ceiling(height*zoom);
         if(surface==null||surface.Width!=px||surface.Height!=py){
@@ -174,7 +182,7 @@ internal sealed class Strip : Form {
         }
         bg.Color=PaintKit.Overlay;fg.Color=PaintKit.OverlayText;
         canvas.Clear(Color.Transparent);Bubble(canvas,Pad,Pad,w,h,Math.Min(18,h/2));
-        if(ch!=0)using(var fmt=new StringFormat{LineAlignment=StringAlignment.Center})
+        if(ch!=0)using(var fmt=new StringFormat{LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap})
             canvas.DrawString(caption,text,fg,new RectangleF(Pad+47,Pad+.5f,w-59,h),fmt);
     }
     readonly SolidBrush bg=new SolidBrush(PaintKit.Overlay),fg=new SolidBrush(PaintKit.OverlayText);
@@ -233,19 +241,23 @@ internal sealed class Strip : Form {
         var blend=new Blend{alpha=255,format=1};
         if(UpdateLayeredWindow(Handle,IntPtr.Zero,ref pos,ref size,mem,ref origin,0,ref blend,2))Frames++;
     }
-    public void Note(string message,bool warn){
-        EndAnimation();if(!Visible)AnchorHere();compact=true;down=0;caption=message;noteWarning=warn;
+    internal Bitmap RenderNote(string message,bool warn){
         int w;
         using(var p=new Bitmap(1,1))using(var g=Graphics.FromImage(p))w=Math.Min(420,(int)Math.Ceiling(g.MeasureString(message,note).Width)+67);
-        using(var bmp=Canvas(w+Pad*2,36+Pad*2)){
+        var bmp=Canvas(w+Pad*2,HeightBar+Pad*2);
+        try{
             using(var g=Graphics.FromImage(bmp)){
-                g.ScaleTransform(zoom,zoom);PaintKit.Setup(g,true);Bubble(g,Pad,Pad,w,36,18);
-                PaintKit.Glyph(g,warn?"wave":"check",Pad+19,Pad+18,PaintKit.OverlayText,.8f);
-                PaintKit.String(g,message,note,PaintKit.OverlayText,Pad+32,Pad+1,w-57,36);
-                PaintKit.Glyph(g,"more",Pad+w-16,Pad+18,PaintKit.OverlayHint,.88f);
+                g.ScaleTransform(zoom,zoom);PaintKit.Setup(g,true);Bubble(g,Pad,Pad,w,HeightBar,HeightBar/2);
+                PaintKit.Glyph(g,warn?"wave":"check",Pad+19,Pad+HeightBar/2,PaintKit.OverlayText,.8f);
+                PaintKit.String(g,message,note,PaintKit.OverlayText,Pad+32,Pad+1,w-57,HeightBar);
+                PaintKit.Glyph(g,"more",Pad+w-16,Pad+HeightBar/2,PaintKit.OverlayHint,.88f);
             }
-            Present(bmp);
-        }
+            return bmp;
+        }catch{bmp.Dispose();throw;}
+    }
+    public void Note(string message,bool warn){
+        EndAnimation();if(!Visible)AnchorHere();compact=true;down=0;caption=message;noteWarning=warn;
+        using(var bmp=RenderNote(message,warn)) Present(bmp);
     }
     void Present(Bitmap bmp){
         var origin=new Point();var size=bmp.Size;

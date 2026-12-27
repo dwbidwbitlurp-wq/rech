@@ -308,5 +308,13 @@ final class Store: @unchecked Sendable {
         try reopened.delete(other)
         try reopened.delete(last)
         guard reopened.list().isEmpty, !fm.fileExists(atPath: reopened.sound(last).path) else { throw Failure.test }
+        for n in 0..<51 {
+            let key = try reopened.begin()
+            try reopened.save(key, String(n), n % 2 == 0 ? "draft" : "done")
+            guard reopened.list().count == min(50, n + 1) else { throw Failure.test }
+        }
+        let kept = try Store(root: dir, key: reopened.key).list()
+        guard kept.count == 50, kept.first?.text == "50", kept.last?.text == "1" else { throw Failure.test }
+        print("PASS retention: 51 mixed drafts and completed -> 50 after reopen")
     }
 }

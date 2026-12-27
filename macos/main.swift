@@ -86,6 +86,7 @@ private func selfTest(_ args: [String]) throws {
     Settings.selfTest()
     Hotkeys.selfTest()
     try Store.selfTest()
+    precondition(Wave.level(Data([0, 0])) == 0 && Wave.level(Data([0, 128])) == 1)
     let store = try Store(temporary: root)
     let sample = try Data(contentsOf: URL(fileURLWithPath: args[2]))
     let id = try store.begin()
@@ -201,6 +202,7 @@ private final class Take {
 }
 
 private final class Strip {
+    let wave = Wave(frame: NSRect(x: 12, y: 8, width: 42, height: 24))
     private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 40),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     let label = NSTextField(labelWithString: "")
@@ -216,12 +218,8 @@ private final class Strip {
         let view = panel.contentView!
         view.wantsLayer = true
         view.layer?.cornerRadius = 11
-        let wave = NSImageView(frame: NSRect(x: 10, y: 8, width: 26, height: 24))
-        wave.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: L10n.appName)
-        wave.contentTintColor = .labelColor
-        wave.imageScaling = .scaleProportionallyUpOrDown
         view.addSubview(wave)
-        label.frame = NSRect(x: 45, y: 10, width: 261, height: 20)
+        label.frame = NSRect(x: 62, y: 10, width: 244, height: 20)
         label.font = .systemFont(ofSize: 15, weight: .medium)
         label.textColor = .labelColor
         label.maximumNumberOfLines = 1
@@ -232,6 +230,7 @@ private final class Strip {
     func show() {
         // CALayer stores a fixed CGColor. Resolve it again after theme changes.
         panel.effectiveAppearance.performAsCurrentDrawingAppearance {
+            self.wave.reset()
             self.panel.contentView?.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
         }
         label.stringValue = "…"
@@ -241,7 +240,7 @@ private final class Strip {
         }
         panel.orderFrontRegardless()
     }
-    func hide() { panel.orderOut(nil); label.stringValue = "" }
+    func hide() { panel.orderOut(nil); wave.reset(); label.stringValue = "" }
 }
 
 private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegate {
@@ -574,7 +573,15 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
                           userInfo: nil, repeats: true)
         timer = clock
         RunLoop.main.add(clock, forMode: .common)
-        mic.start(onData: { [weak session] in session?.feed($0) }, onError: { [weak self, weak session] reason in
+        mic.start(onData: { [weak self, weak session] pcm in
+            guard let active = session else { return }
+            active.feed(pcm)
+            let level = Wave.level(pcm)
+            DispatchQueue.main.async { [weak self, weak active] in
+                guard let owner = self, let current = active, owner.take === current, !owner.finishing else { return }
+                owner.hud.wave.push(level)
+            }
+        }, onError: { [weak self, weak session] reason in
             guard let session = session, self?.take === session else { return }
             self?.stop(draft: true, reason: reason)
         })
