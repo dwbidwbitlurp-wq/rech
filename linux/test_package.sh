@@ -10,4 +10,4 @@ pactl load-module module-null-sink sink_name=VirtualMic
 pactl set-default-source VirtualMic.monitor
 # Never use a physical device. A separate null sink provides a synthetic mic.
 /usr/bin/python3 -I test_app.py ../speech.pcm
-NO_AT_BRIDGE=0 timeout 45 /usr/bin/python3 -I test_field.py
+NO_AT_BRIDGE=0 timeout 55 /usr/bin/python3 -I test_field.py

@@ -217,7 +217,8 @@ def supervise():
     cmd = [sys.executable, '-I', __file__]
     print('Starting GTK fixture and AT-SPI driver (45 s timeout)', flush=True)
     children = []
-    with socket.socketpair(type=socket.SOCK_SEQPACKET) as (a, b):
+    a, b = socket.socketpair(type=socket.SOCK_SEQPACKET)
+    with a, b:
         try:
             gtk = subprocess.Popen(cmd + ['gtk'], stdin=a)
             children.append(gtk)
