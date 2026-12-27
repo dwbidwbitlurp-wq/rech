@@ -2,6 +2,9 @@ import AppKit
 import ApplicationServices
 import AVFoundation
 import Carbon.HIToolbox
+import IOKit
+import IOKit.hid
+import IOKit.hidsystem
 
 // One identity per start, including the time spent waiting for TCC. Only the
 // main thread owns the engine lifecycle. Data callbacks must not sync to main:
@@ -217,31 +220,181 @@ private final class Capture {
     }
 }
 
-// Caps Lock is a latch: flagsChanged reports toggles, not a reliable physical
-// release. Leave it and all normal shortcuts untouched. Use an unassigned F8
-// (Fn/Globe + F8 on media keyboards). The listen-only tap never consumes keys.
+// flagsChanged describes a latch, not physical up/down. Match only keyboard
+// Caps Lock input values (not LED reports), without seizing a device.
+private final class CapsLock {
+    private static let match = [kIOHIDElementUsagePageKey: 0x07,
+                                kIOHIDElementUsageKey: 0x39] as CFDictionary
+    private let manager = IOHIDManagerCreate(kCFAllocatorDefault, 0)
+    private var scheduled = false
+    private var connection: io_connect_t = 0
+    private var devices = Set<ObjectIdentifier>()
+    private var element: IOHIDElement?
+    private var refresh: Timer?
+    private var baseline = false
+    private weak var owner: Hotkeys?
+    var available: Bool { !devices.isEmpty }
+
+    init?(_ owner: Hotkeys) {
+        guard IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeGranted else { return nil }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+        guard service != 0 else { return nil }
+        defer { IOObjectRelease(service) }
+        guard IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connection) == KERN_SUCCESS,
+              let initial = read() else { return nil }
+        baseline = initial
+        self.owner = owner
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDManagerSetDeviceMatching(manager, [kIOHIDDeviceUsagePageKey: 1,
+                                               kIOHIDDeviceUsageKey: 6] as CFDictionary)
+        IOHIDManagerSetInputValueMatching(manager, Self.match)
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, { ctx, result, _, device in
+            guard let ctx = ctx, result == kIOReturnSuccess else { return }
+            Unmanaged<CapsLock>.fromOpaque(ctx).takeUnretainedValue().add(device)
+        }, context)
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, { ctx, _, _, device in
+            guard let ctx = ctx else { return }
+            Unmanaged<CapsLock>.fromOpaque(ctx).takeUnretainedValue().remove(device)
+        }, context)
+        IOHIDManagerRegisterInputValueCallback(manager, { ctx, result, _, value in
+            guard let ctx = ctx else { return }
+            let caps = Unmanaged<CapsLock>.fromOpaque(ctx).takeUnretainedValue()
+            guard result == kIOReturnSuccess else { caps.owner?.disableCaps(); return }
+            caps.receive(value)
+        }, context)
+        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+        scheduled = true
+        guard IOHIDManagerOpen(manager, 0) == kIOReturnSuccess else { return nil }
+    }
+
+    deinit {
+        refresh?.invalidate()
+        if scheduled {
+            IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
+            IOHIDManagerClose(manager, 0)
+        }
+        if connection != 0 { IOServiceClose(connection) }
+    }
+
+    private func add(_ device: IOHIDDevice) {
+        guard let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String,
+              ["USB", "Bluetooth", "Bluetooth Low Energy", "SPI", "I2C", "ADB"].contains(transport),
+              let elements = IOHIDDeviceCopyMatchingElements(device, Self.match, 0),
+              CFArrayGetCount(elements) > 0 else { return }
+        if devices.isEmpty { resync() }
+        devices.insert(ObjectIdentifier(device))
+    }
+
+    private func remove(_ device: IOHIDDevice) {
+        devices.remove(ObjectIdentifier(device))
+        if let element = element, IOHIDElementGetDevice(element) === device {
+            owner?.disableCaps()
+        }
+    }
+
+    private func receive(_ value: IOHIDValue) {
+        let input: IOHIDElement = IOHIDValueGetElement(value)
+        let source: IOHIDDevice? = IOHIDElementGetDevice(input)
+        guard IOHIDElementGetUsagePage(input) == 0x07, IOHIDElementGetUsage(input) == 0x39,
+              let device = source, devices.contains(ObjectIdentifier(device)) else { return }
+        let down = IOHIDValueGetIntegerValue(value) != 0
+        if let active = element, active !== input {
+            // Two keyboards changing one latch: don't overwrite the other user's choice.
+            if down { owner?.disableCaps(restore: false) }
+            return
+        }
+        if down {
+            guard element == nil else { return }
+            refresh?.invalidate()
+            element = input
+            owner?.capsPressed()
+        } else {
+            element = nil
+            owner?.capsReleased()
+            // A short press belongs entirely to macOS. Its toggle may settle
+            // after HID up. Never sample the original state at HID down: an
+            // already-on latch may have switched off before our callback.
+            resync()
+            let timer = Timer(timeInterval: 0.3, repeats: false) { [weak self] _ in self?.resync() }
+            refresh = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+
+    private func resync() {
+        guard element == nil else { return }
+        guard let state = read() else { owner?.disableCaps(); return }
+        baseline = state
+    }
+
+    // Only query the same Caps Lock element, never the CG latch or a key bitmap.
+    func isPressed() -> Bool? {
+        var value: Unmanaged<IOHIDValue>?
+        guard let element = element else { return nil }
+        let source: IOHIDDevice? = IOHIDElementGetDevice(element)
+        guard let device = source, IOHIDDeviceGetValue(device, element, &value) == kIOReturnSuccess,
+              let current = value?.takeUnretainedValue() else { return nil }
+        return IOHIDValueGetIntegerValue(current) != 0
+    }
+
+    private func read() -> Bool? {
+        var state = false
+        guard IOHIDGetModifierLockState(connection, .init(kIOHIDCapsLockState), &state) == KERN_SUCCESS
+            else { return nil }
+        return state
+    }
+
+    func restore() -> Bool {
+        Self.restore(baseline, read: read) { state in
+            IOHIDSetModifierLockState(connection, .init(kIOHIDCapsLockState), state) == KERN_SUCCESS
+        }
+    }
+
+    static func restore(_ baseline: Bool, read: () -> Bool?, write: (Bool) -> Bool) -> Bool {
+        guard let current = read() else { return false }
+        return current == baseline || (write(baseline) && read() == baseline)
+    }
+}
+
 private struct Hold {
-    enum Event { case press, release, threshold, escape, showHistory, lost }
+    enum Event { case press, release, capsPress, capsRelease, threshold, escape, showHistory, lost }
     enum Action: Equatable { case start, stop, cancel, history }
     private enum Phase { case idle, waiting, recording, ignored }
     private var phase = Phase.idle
-    var waiting: Bool { phase == .waiting }
+    private(set) var caps = false
     var tracking: Bool { phase != .idle }
+
+    func ready(after seconds: TimeInterval) -> Bool {
+        phase == .waiting && (caps ? seconds > 0.220 : seconds >= 0.180)
+    }
+
+    func needsRestore(_ event: Event) -> Bool {
+        guard caps else { return false }
+        switch event {
+        case .threshold: return phase == .waiting
+        case .capsRelease, .lost, .escape: return phase == .recording
+        default: return false
+        }
+    }
 
     mutating func handle(_ event: Event) -> Action? {
         switch event {
-        case .press:
-            if phase == .idle { phase = .waiting }
+        case .press, .capsPress:
+            if phase == .idle {
+                caps = event == .capsPress
+                phase = .waiting
+            }
         case .threshold:
             if phase == .waiting { phase = .recording; return .start }
-        case .release:
-            defer { phase = .idle }
+        case .release, .capsRelease:
+            guard caps == (event == .capsRelease) else { return nil }
+            defer { self = Hold() }
             return phase == .recording ? .stop : nil
         case .escape:
             if phase == .waiting { phase = .ignored }
             if phase == .recording { phase = .ignored; return .cancel }
         case .lost:
-            defer { phase = .idle }
+            defer { self = Hold() }
             return phase == .recording ? .cancel : nil
         case .showHistory:
             if phase == .idle { phase = .ignored; return .history }
@@ -251,7 +404,16 @@ private struct Hold {
 }
 
 final class Hotkeys {
-    static var label: String { L10n.hotkeys }
+    private static weak var current: Hotkeys?
+    static var label: String {
+        guard let keys = current, keys.capsLockEnabled else { return L10n.hotkeys }
+        guard keys.caps?.available == true else { return L10n.hotkeys + " · Caps Lock: " + L10n.off }
+        var label = L10n.hotkeys
+        if let key = label.range(of: "F8") { label.replaceSubrange(key, with: L10n.capsOrF8) }
+        return label
+    }
+    private var capsLockEnabled = false
+    private var caps: CapsLock?
     private static let key = CGKeyCode(kVK_F8)
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
@@ -269,7 +431,8 @@ final class Hotkeys {
     }
 
     func install(down: @escaping () -> Void, up: @escaping () -> Void,
-                 cancel: @escaping () -> Void, history: @escaping () -> Void) -> Bool {
+                 cancel: @escaping () -> Void, history: @escaping () -> Void,
+                 capsLockEnabled: Bool = true) -> Bool {
         uninstall()
         guard CGPreflightListenEventAccess() else { return false }
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
@@ -299,6 +462,9 @@ final class Hotkeys {
         CFRunLoopAddSource(CFRunLoopGetMain(), runSource, .commonModes)
         CGEvent.tapEnable(tap: port, enable: true)
         guard CGEvent.tapIsEnabled(tap: port) else { uninstall(); return false }
+        Self.current = self
+        self.capsLockEnabled = capsLockEnabled
+        if capsLockEnabled { caps = CapsLock(self) }
         return true
     }
 
@@ -320,14 +486,38 @@ final class Hotkeys {
             if type == .keyUp { send(.release); return }
             guard !hold.tracking, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
             guard event.flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty else { return }
-            pressedAt = ProcessInfo.processInfo.systemUptime
-            missingSince = nil
-            let clock = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in self?.tick() }
-            timer = clock
-            RunLoop.main.add(clock, forMode: .common)
-            send(event.flags.contains(.maskShift) ? .showHistory : .press)
+            begin(event.flags.contains(.maskShift) ? .showHistory : .press)
         default: break
         }
+    }
+
+    fileprivate func capsPressed() {
+        guard !hold.tracking, !IsSecureEventInputEnabled(),
+              CGEventSource.flagsState(.combinedSessionState)
+                .intersection([.maskShift, .maskCommand, .maskControl, .maskAlternate]).isEmpty else { return }
+        begin(.capsPress)
+    }
+
+    fileprivate func capsReleased() {
+        guard hold.caps else { return }
+        send(IsSecureEventInputEnabled() ? .lost : .capsRelease)
+    }
+
+    fileprivate func disableCaps(restore: Bool = true) {
+        if restore && hold.needsRestore(.lost) { _ = caps?.restore() }
+        caps = nil
+        if hold.caps { send(.lost) }
+    }
+
+    private func begin(_ event: Hold.Event) {
+        pressedAt = ProcessInfo.processInfo.systemUptime
+        missingSince = nil
+        let clock = Timer(timeInterval: event == .capsPress ? 0.01 : 0.03, repeats: true) {
+            [weak self] _ in self?.tick()
+        }
+        timer = clock
+        RunLoop.main.add(clock, forMode: .common)
+        send(event)
     }
 
     private func tick() {
@@ -338,17 +528,32 @@ final class Hotkeys {
         let now = ProcessInfo.processInfo.systemUptime
         // If a key-up gets lost (e.g. Secure Input), cancel rather than commit
         // dictation. Allow a short grace period for an already queued release.
-        guard CGEventSource.keyState(.combinedSessionState, key: Self.key) else {
+        let pressed: Bool
+        if hold.caps {
+            guard let physical = caps?.isPressed() else { disableCaps(); return }
+            pressed = physical
+        } else {
+            pressed = CGEventSource.keyState(.combinedSessionState, key: Self.key)
+        }
+        guard pressed else {
             if let since = missingSince {
-                if now - since > 0.12 { send(.lost) }
+                if now - since > 0.12 {
+                    if hold.caps { disableCaps() } else { send(.lost) }
+                }
             } else { missingSince = now }
             return
         }
         missingSince = nil
-        if hold.waiting && now - pressedAt >= 0.18 { send(.threshold) }
+        if hold.ready(after: now - pressedAt) { send(.threshold) }
     }
 
     private func send(_ event: Hold.Event) {
+        // Check at the threshold, then again before up() can commit text.
+        // A failed restore cancels this take and leaves F8 installed.
+        if hold.needsRestore(event), let caps = caps, !caps.restore() {
+            disableCaps(restore: false)
+            return
+        }
         let action = hold.handle(event)
         if !hold.tracking {
             timer?.invalidate()
@@ -358,6 +563,9 @@ final class Hotkeys {
     }
 
     func uninstall() {
+        if Self.current === self { Self.current = nil }
+        if hold.needsRestore(.lost) { _ = caps?.restore() }
+        caps = nil
         timer?.invalidate()
         timer = nil
         if let source = source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
@@ -385,6 +593,41 @@ final class Hotkeys {
         expect([.press, .threshold, .lost, .release], [.start, .cancel])
         expect([.showHistory, .showHistory, .threshold, .release], [.history])
         expect([.press, .lost, .press, .threshold, .release], [.start, .stop])
+        expect([.capsPress, .capsRelease, .threshold], [])
+        expect([.capsPress, .escape, .threshold, .capsRelease], [])
+        expect([.capsPress, .press, .release, .threshold, .capsRelease], [.start, .stop])
+        expect([.press, .capsPress, .capsRelease, .threshold, .release], [.start, .stop])
+        expect([.capsPress, .threshold, .escape, .capsRelease], [.start, .cancel])
+        expect([.capsPress, .threshold, .lost, .press, .threshold, .release], [.start, .cancel, .start, .stop])
+
+        var state = Hold()
+        _ = state.handle(.capsPress)
+        precondition(!state.ready(after: 0.220) && state.ready(after: 0.221))
+        precondition(!state.needsRestore(.capsRelease) && !state.needsRestore(.lost))
+        precondition(state.needsRestore(.threshold))
+        precondition(state.handle(.threshold) == .start)
+        precondition(!state.needsRestore(.release) && !state.needsRestore(.threshold))
+        precondition(state.needsRestore(.capsRelease) && state.needsRestore(.escape))
+        precondition(state.handle(.capsRelease) == .stop)
+        _ = state.handle(.press)
+        precondition(state.ready(after: 0.180) && !state.needsRestore(.threshold))
+
+        for original in [true, false] {
+            var latch = !original
+            var writes = 0
+            func restore() -> Bool {
+                CapsLock.restore(original, read: { latch }) { value in
+                    writes += 1
+                    latch = value
+                    return true
+                }
+            }
+            precondition(restore() && latch == original && writes == 1)
+            precondition(restore() && writes == 1)
+            precondition(!CapsLock.restore(original, read: { nil }, write: { _ in preconditionFailure() }))
+            precondition(!CapsLock.restore(original, read: { !original }, write: { _ in false }))
+            precondition(!CapsLock.restore(original, read: { !original }, write: { _ in true }))
+        }
     }
 }
 

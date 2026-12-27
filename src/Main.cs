@@ -42,14 +42,17 @@ internal sealed class Desktop : ApplicationContext {
     readonly Vault vault;
     readonly string root=AppDomain.CurrentDomain.BaseDirectory;
     readonly RegisteredWaitHandle showTask;
-    readonly ToolStripMenuItem automatic,paused;
+    readonly Preferences prefs;
+    readonly ToolStripMenuItem paused;
+    readonly Action translate;
+    Settings settings;
     History history;
     Hotkeys hooks;
     Retry retry;
     Take take;
     Target target;
-    string lang="ru",recent;
-    bool quitting,locked,hidden,noInsert;
+    string recent;
+    bool quitting,locked,hidden;
     DateTime hideAt;
     long modifiersAt;
     bool Busy(){return take!=null || retry!=null;}
@@ -57,65 +60,43 @@ internal sealed class Desktop : ApplicationContext {
         var handle=pump.Handle;
         vault=new Vault(Path.Combine(root,"vault"));
         int size=SystemInformation.SmallIconSize.Width;normal=new Icon(Path.Combine(root,"rech.ico"),size,size);active=new Icon(Path.Combine(root,"live.ico"),size,size);
-        strip=new Strip{Open=ShowHistory};
-        string pref=Path.Combine(root,"language.txt");
-        if(File.Exists(pref)){string s=File.ReadAllText(pref).Trim();if(s=="en"||s=="uk"||s=="auto")lang=s;}
-        noInsert=File.Exists(Path.Combine(root,"no-insert"));
+        prefs=new Preferences(root);Theme.Light=prefs.Light;
+        strip=new Strip{Open=ShowHistory,Captions=prefs.Captions};
         hooks=BindKeys();
         tray.Icon=normal;
         tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)ShowHistory();};
+        menu.Renderer=new MenuRenderer();
         var open=new ToolStripMenuItem("",null,delegate{ShowHistory();});open.Font=new Font(menu.Font,FontStyle.Bold);menu.Items.Add(open);
-        var voice=new ToolStripMenuItem();
-        foreach(string value in new[]{"ru","en","uk","auto"}) {
-            string code=value; var choice=new ToolStripMenuItem{Tag=code};choice.Checked=lang==code;
-            choice.Click+=delegate{
-                try {File.WriteAllText(pref,code);lang=code;foreach(ToolStripMenuItem m in voice.DropDownItems)m.Checked=m==choice;}
-                catch{Alert(Ui.LanguageError,true);}
-            };voice.DropDownItems.Add(choice);
-        }
-        menu.Items.Add(voice);
-        var display=new ToolStripMenuItem();menu.Items.Add(display);
-        automatic=new ToolStripMenuItem();automatic.Checked=!noInsert;
-        automatic.Click+=delegate {
-            try{var file=Path.Combine(root,"no-insert");if(noInsert)File.Delete(file);else File.WriteAllText(file,"1");noInsert=!noInsert;automatic.Checked=!noInsert;}
-            catch{Alert(Ui.SettingError,true);}
-        };menu.Items.Add(automatic);
-        var captions=new ToolStripMenuItem();
-        string hideText=Path.Combine(root,"no-captions");captions.Checked=strip.Captions=!File.Exists(hideText);
-        captions.Click+=delegate{
-            try{if(strip.Captions)File.WriteAllText(hideText,"1");else File.Delete(hideText);captions.Checked=strip.Captions=!strip.Captions;}
-            catch{Alert(Ui.SettingError,true);}
-        };menu.Items.Add(captions);
+        var configure=menu.Items.Add("",null,delegate{ShowSettings();});
+        menu.Items.Add(new ToolStripSeparator());
+        var quick=new[]{Quick(Option.Speech),Quick(Option.Display),Quick(Option.Insert),Quick(Option.Captions)};
         paused=new ToolStripMenuItem();
-        paused.Click+=delegate{paused.Checked=!paused.Checked;hooks.Paused=paused.Checked;tray.Text=hooks.Paused?Ui.Paused:Ui.App;};menu.Items.Add(paused);
+        paused.Click+=delegate{
+            if(!CanConfigure())return;
+            paused.Checked=!paused.Checked;hooks.Paused=paused.Checked;tray.Text=hooks.Paused?Ui.Paused:Ui.App;
+        };menu.Items.Add(paused);
         menu.Items.Add(new ToolStripSeparator());
         var help=menu.Items.Add("",null,delegate{OpenHelp();});
         var exit=menu.Items.Add("",null,delegate{Shutdown();});
-        Action translate=delegate{
+        translate=delegate{
             tray.Text=paused.Checked?Ui.Paused:Ui.App;strip.Text=Ui.App;
-            open.Text=Ui.HistoryTitle;voice.Text=Ui.Recognition;display.Text=Ui.Interface;
-            automatic.Text=Ui.AutoInsert;captions.Text=Ui.Captions;paused.Text=Ui.Pause;
+            open.Text=Ui.HistoryTitle;configure.Text=Ui.SettingsTitle;paused.Text=Ui.Pause;
             help.Text=Ui.Help;exit.Text=Ui.Exit;
-            foreach(ToolStripMenuItem item in voice.DropDownItems)item.Text=Ui.SpeechLanguage((string)item.Tag);
-            foreach(ToolStripMenuItem item in display.DropDownItems){
-                string code=(string)item.Tag;
-                // Keep both interface language names recognizable in either UI.
-                item.Text=code==null?Ui.SystemLanguage:code=="ru"?"Русский":"English";
-                item.Checked=Ui.Preference==code;
+            foreach(var item in quick){
+                var option=(Option)item.Tag;item.Text=Preferences.Label(option);
+                var choices=Preferences.Choices(option);int selected=prefs.Selected(option);
+                if(choices==null)item.Checked=selected==1;
+                else for(int i=0;i<choices.Length;i++){
+                    var choice=(ToolStripMenuItem)item.DropDownItems[i];
+                    choice.Text=choices[i];choice.Checked=i==selected;
+                }
             }
-            if(history!=null)history.Translate();
         };
-        foreach(string value in new[]{null,"ru","en"}){
-            string code=value;var choice=new ToolStripMenuItem{Tag=code};
-            choice.Click+=delegate{
-                if(Busy() || code==Ui.Preference)return;
-                try{Ui.Save(root,code);}catch{Alert(Ui.LanguageError,true);return;}
-                strip.Hide();translate();
-            };
-            display.DropDownItems.Add(choice);
-        }
         translate();
-        menu.Opening+=delegate{automatic.Enabled=voice.Enabled=paused.Enabled=!Busy();display.Enabled=!Busy()&&(history==null||!history.Confirming);};
+        menu.Opening+=delegate{
+            bool enabled=CanConfigure();configure.Enabled=paused.Enabled=enabled;
+            foreach(var item in quick)item.Enabled=enabled;
+        };
         tray.ContextMenuStrip=menu;tray.Visible=true;
         tick.Tick+=delegate{Update();};prune.Tick+=delegate{Maintain();};prune.Start();
         showTask=ThreadPool.RegisterWaitForSingleObject(show,delegate{Post(ShowHistory);},null,-1,false);
@@ -124,6 +105,48 @@ internal sealed class Desktop : ApplicationContext {
         else if(vault.HadErrors)Post(delegate{Alert(Ui.Damaged,true);});
         else if(vault.List().Exists(x=>x.Status=="interrupted" && x.Time>DateTime.Now.AddDays(-1)))Post(delegate{Alert(Ui.InterruptedEntry,true);});
     }
+    ToolStripMenuItem Quick(Option option){
+        var item=new ToolStripMenuItem{Tag=option};menu.Items.Add(item);
+        var choices=Preferences.Choices(option);
+        if(choices==null)item.Click+=delegate{Change(option,1-prefs.Selected(option));};
+        else for(int i=0;i<choices.Length;i++){
+            int index=i;
+            item.DropDownItems.Add("",null,delegate{Change(option,index);});
+        }
+        return item;
+    }
+    bool CanConfigure(){return !locked && !quitting && !Busy() && !hooks.Down && (history==null || !history.Confirming);}
+    void ShowSettings(){
+        // Unlike opening history, never cancel a take or move its insertion target.
+        if(!CanConfigure())return;
+        if(settings==null){
+            settings=new Settings(normal,prefs,Change);
+            settings.FormClosed+=delegate{settings=null;};
+            settings.Show();
+        }
+        if(settings.WindowState==FormWindowState.Minimized)settings.WindowState=FormWindowState.Normal;
+        settings.Activate();
+    }
+    void Change(Option option,int index){
+        if(!CanConfigure() || index==prefs.Selected(option))return;
+        try{prefs.Save(option,index);}
+        catch{
+            string error=option==Option.Display || option==Option.Speech?Ui.LanguageError:Ui.SettingError;
+            if(settings!=null && settings.ContainsFocus)settings.Warn(error);else Alert(error,true);
+            return;
+        }
+        switch(option){
+            case Option.Shortcut:hooks.Shortcut=prefs.Shortcut;break;
+            case Option.Captions:strip.Captions=prefs.Captions;break;
+            case Option.Display:
+                strip.Hide();if(history!=null)history.Translate();break;
+            case Option.Appearance:
+                Theme.Light=prefs.Light;strip.ApplyTheme();if(history!=null)history.ApplyTheme();break;
+        }
+        translate();
+        if(settings!=null)settings.Sync();
+    }
+    void SettingsBusy(bool value){if(settings!=null)settings.SetBusy(value);}
     void OpenHelp(){
         try{
             string path=Path.Combine(root,Ui.Russian?"Речь.txt":"Rech.txt");
@@ -133,7 +156,7 @@ internal sealed class Desktop : ApplicationContext {
         }catch{Alert(Ui.HelpError,true);}
     }
     void Post(Action a){try {pump.BeginInvoke(a);}catch(InvalidOperationException){}}
-    Hotkeys BindKeys(){return new Hotkeys(delegate(int k){Post(delegate{Key(k);});});}
+    Hotkeys BindKeys(){return new Hotkeys(delegate(int k){Post(delegate{Key(k);});}){Shortcut=prefs.Shortcut};}
     void Maintain(){if(Busy())return;try{vault.Prune();if(history!=null)history.Reload(history.Id);}catch{Alert(Ui.HistoryError,true);}}
     void Session(object s,SessionSwitchEventArgs e) {
         if(e.Reason==SessionSwitchReason.SessionLock||e.Reason==SessionSwitchReason.ConsoleDisconnect||e.Reason==SessionSwitchReason.RemoteDisconnect)Post(delegate{Suspend(true);});
@@ -143,7 +166,7 @@ internal sealed class Desktop : ApplicationContext {
     void Ending(object s,SessionEndingEventArgs e){Post(Shutdown);}
     void Suspend(bool value) {
         locked=value;
-        if(value){if(history!=null)history.Close();strip.Hide();if(take!=null)Stop(true);}
+        if(value){if(settings!=null)settings.Close();if(history!=null)history.Close();strip.Hide();if(take!=null)Stop(true);}
         else{hooks.Dispose();hooks=BindKeys();hooks.Paused=paused.Checked;hooks.Active=Busy();Maintain();}
     }
     void ShowHistory(){
@@ -151,7 +174,7 @@ internal sealed class Desktop : ApplicationContext {
         if(take!=null){Stop(true);hidden=true;return;}
         strip.Hide();
         if(history==null) {
-            history=new History(vault,normal){OnRetry=RetryNow,Busy=Busy};
+            history=new History(vault,normal){OnRetry=RetryNow,Busy=Busy,OnSettings=ShowSettings};
             history.FormClosed+=delegate{history=null;};
             history.Reload(recent);history.Show();
         }else if(history.WindowState==FormWindowState.Minimized)history.WindowState=FormWindowState.Normal;
@@ -161,7 +184,7 @@ internal sealed class Desktop : ApplicationContext {
     }
     void RetryNow(Entry r) {
         if(Busy())return;
-        retry=new Retry(vault,r,lang);history.SetBusy(true,Ui.Retrying);
+        retry=new Retry(vault,r,prefs.Language);SettingsBusy(true);history.SetBusy(true,Ui.Retrying);
         hooks.Active=true;tick.Start();
     }
     void Key(int key) {
@@ -174,8 +197,8 @@ internal sealed class Desktop : ApplicationContext {
         if(key!=Hotkeys.Press || !hooks.Down || take!=null)return;
         hidden=false;modifiersAt=0;
         try {
-            target=new Target(!noInsert);
-            take=new Take(vault,lang);hooks.ChangedTarget=false;hooks.Active=true;
+            target=new Target(prefs.Insert);
+            take=new Take(vault,prefs.Language);SettingsBusy(true);hooks.ChangedTarget=false;hooks.Active=true;
             tray.Icon=active;tray.Text=Ui.TrayRecording;
             strip.AnchorHere();tick.Start();if(hooks.Down){
                 var original=hooks;int stroke=original.Stroke;
@@ -192,7 +215,7 @@ internal sealed class Desktop : ApplicationContext {
     }
     void Update() {
         if(retry!=null && retry.Done) {
-            var r=retry;retry=null;hooks.Active=false;
+            var r=retry;retry=null;hooks.Active=false;SettingsBusy(false);
             recent=r.ResultId;
             string info=r.Cancelled?Ui.Stopped:r.Failed?Ui.RetryFailed:Ui.Done;
             if(history!=null){history.SetBusy(false,"");history.FocusId(recent);history.Tell(info,r.Failed);}else Alert(info,r.Failed);
@@ -213,6 +236,7 @@ internal sealed class Desktop : ApplicationContext {
         bool inserted=false;
         if(!hooks.ChangedTarget && !t.Cancelled && t.FinalStatus=="done" && !locked && !quitting && !t.DiskError) inserted=target.Type(t.Text);
         string why=hooks.ChangedTarget?Ui.Navigation:target.Problem??Ui.InsertError;target.Dispose();target=null;
+        SettingsBusy(false);
         if(history!=null){history.SetBusy(false,"");history.FocusId(recent);}
         if(quitting){ExitThread();return;}
         if(locked){strip.Hide();return;}
@@ -221,11 +245,11 @@ internal sealed class Desktop : ApplicationContext {
         else if(t.MicError)Alert(t.AudioSaved?Ui.MicOff:Ui.CheckMic,true);
         else if(t.SpeechError)Alert(!t.AudioSaved?Ui.Silent:t.Short?Ui.Short:t.Quiet?Ui.Quiet:t.Text.Length!=0?Ui.OpenDraft:Ui.NoText,true);
         else if(t.Cancelled)Alert(Ui.DraftSaved,false);
-        else if(!inserted)Alert(noInsert?Ui.Saved:why+Ui.OpenText,false);
+        else if(!inserted)Alert(!prefs.Insert?Ui.Saved:why+Ui.OpenText,false);
         else{strip.Hide();tick.Stop();}
     }
     void Shutdown() {
-        quitting=true;if(history!=null)history.Close();if(retry!=null)retry.Cancel();
+        quitting=true;if(settings!=null)settings.Close();if(history!=null)history.Close();if(retry!=null)retry.Cancel();
         if(take!=null)Stop(true);else ExitThread();
     }
     protected override void Dispose(bool disposing) {
@@ -233,7 +257,7 @@ internal sealed class Desktop : ApplicationContext {
             SystemEvents.SessionSwitch-=Session;SystemEvents.PowerModeChanged-=Power;SystemEvents.SessionEnding-=Ending;
             showTask.Unregister(null);prune.Dispose();tick.Dispose();hooks.Dispose();tray.Visible=false;tray.Dispose();menu.Dispose();
             if(take!=null){Stop(true);SpinWait.SpinUntil(delegate{return take.Done;},1200);}
-            if(retry!=null)retry.Cancel();if(history!=null)history.Dispose();if(target!=null)target.Dispose();strip.Dispose();pump.Dispose();active.Dispose();normal.Dispose();
+            if(retry!=null)retry.Cancel();if(settings!=null)settings.Dispose();if(history!=null)history.Dispose();if(target!=null)target.Dispose();strip.Dispose();pump.Dispose();active.Dispose();normal.Dispose();
         }base.Dispose(disposing);
     }
 }

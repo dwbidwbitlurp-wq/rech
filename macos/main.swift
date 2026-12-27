@@ -83,6 +83,7 @@ private func selfTest(_ args: [String]) throws {
     try fm.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer { try? fm.removeItem(at: root) }
     InterfaceLanguage.selfTest()
+    Settings.selfTest()
     Hotkeys.selfTest()
     try Store.selfTest()
     let store = try Store(temporary: root)
@@ -215,21 +216,24 @@ private final class Strip {
         let view = panel.contentView!
         view.wantsLayer = true
         view.layer?.cornerRadius = 11
-        view.layer?.backgroundColor = NSColor(srgbRed: 0.094, green: 0.098, blue: 0.11, alpha: 1).cgColor
         let wave = NSImageView(frame: NSRect(x: 10, y: 8, width: 26, height: 24))
         wave.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: L10n.appName)
-        wave.contentTintColor = .white
+        wave.contentTintColor = .labelColor
         wave.imageScaling = .scaleProportionallyUpOrDown
         view.addSubview(wave)
         label.frame = NSRect(x: 45, y: 10, width: 261, height: 20)
         label.font = .systemFont(ofSize: 15, weight: .medium)
-        label.textColor = .white
+        label.textColor = .labelColor
         label.maximumNumberOfLines = 1
         label.lineBreakMode = .byTruncatingHead
         view.addSubview(label)
     }
 
     func show() {
+        // CALayer stores a fixed CGColor. Resolve it again after theme changes.
+        panel.effectiveAppearance.performAsCurrentDrawingAppearance {
+            self.panel.contentView?.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        }
         label.stringValue = "…"
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let frame = screen?.visibleFrame {
@@ -251,7 +255,7 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     private let queue = DispatchQueue(label: "rech.history", qos: .userInitiated)
     private(set) var busy = false
     var recording = false { didSet { update() } }
-    var language = "ru"
+    let settingsButton = NSButton()
     private var selected: Entry? {
         entries.indices.contains(table.selectedRow) ? entries[table.selectedRow] : nil
     }
@@ -259,7 +263,6 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     init(_ store: Store) {
         self.store = store
         super.init()
-        window.title = L10n.historyTitle
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 520, height: 340)
         window.center()
@@ -290,16 +293,17 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
             scroll.hasVerticalScroller = true
             scroll.borderType = .bezelBorder
         }
-        for (button, title, action) in [(copyButton, L10n.copy, #selector(copyText)),
-                                        (retryButton, L10n.retry, #selector(retry)),
-                                        (deleteButton, L10n.delete, #selector(deleteEntry))] {
-            button.title = title
+        for (button, action) in [(copyButton, #selector(copyText)),
+                                 (retryButton, #selector(retry)),
+                                 (deleteButton, #selector(deleteEntry))] {
             button.bezelStyle = .rounded
             button.target = self
             button.action = action
         }
         note.textColor = .secondaryLabelColor
-        let buttons = NSStackView(views: [copyButton, retryButton, deleteButton])
+        settingsButton.bezelStyle = .rounded
+        settingsButton.imagePosition = .imageOnly
+        let buttons = NSStackView(views: [copyButton, retryButton, deleteButton, settingsButton])
         buttons.orientation = .horizontal
         let stack = NSStackView(views: [list, preview, note, buttons])
         stack.orientation = .vertical
@@ -317,6 +321,17 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
             preview.widthAnchor.constraint(equalTo: stack.widthAnchor),
             preview.heightAnchor.constraint(equalTo: list.heightAnchor, multiplier: 0.6)
         ])
+        refreshLanguage()
+    }
+
+    func refreshLanguage() {
+        window.title = L10n.historyTitle
+        copyButton.title = L10n.copy
+        retryButton.title = L10n.retry
+        deleteButton.title = L10n.delete
+        settingsButton.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: L10n.settings)
+        settingsButton.toolTip = L10n.settings
+        table.reloadData(forRowIndexes: IndexSet(integersIn: entries.indices), columnIndexes: IndexSet(integer: 0))
         update()
     }
 
@@ -354,6 +369,7 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     private func update() {
         detail.string = selected?.text ?? ""
         note.stringValue = busy ? L10n.processing : (entries.isEmpty ? L10n.emptyHistory : L10n.entryCount(entries.count))
+        settingsButton.isEnabled = !recording
         copyButton.isEnabled = selected?.text.isEmpty == false
         retryButton.isEnabled = !recording && !busy && selected?.hasAudio == true && selected?.status != "recording"
         deleteButton.isEnabled = !recording && !busy && selected != nil && selected?.status != "recording"
@@ -373,7 +389,7 @@ private final class History: NSObject, NSTableViewDataSource, NSTableViewDelegat
     }
     @objc private func retry() {
         guard let e = selected else { return }
-        let lang = language
+        let lang = Settings.language.rawValue
         performWork { store in
             let text = try recognize(store.audio(e.id), language: lang, retry: true)
             if e.text.isEmpty || e.text == text {
@@ -406,15 +422,11 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
     private var take: Take?, target: Target?, timer: Timer?
     private var manual = false, paused = false, finishing = false, quitting = false, installed = false
     private var deadline = Date.distantFuture
-    private var message = L10n.opening
-    private let languages = [("ru", L10n.russian), ("en", L10n.english),
-                             ("uk", L10n.ukrainian), ("auto", L10n.automatic)]
-    private var language = "ru"
+    private var message = { L10n.opening }
+    private var canConfigure: Bool { take == nil && !finishing && !quitting }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let lang = UserDefaults.standard.string(forKey: "language"), languages.contains(where: { $0.0 == lang }) {
-            language = lang
-        }
+        Settings.theme.apply()
         menu.autoenablesItems = false
         menu.delegate = self
         item.menu = menu
@@ -428,14 +440,15 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             let opened = try? Store()
             DispatchQueue.main.async { [self] in
                 guard let opened = opened else {
-                    message = L10n.unavailable
+                    message = { L10n.unavailable }
                     icon()
                     return
                 }
                 store = opened
                 history = History(opened)
-                history?.language = language
-                message = L10n.ready
+                history?.settingsButton.target = self
+                history?.settingsButton.action = #selector(showSettings(_:))
+                message = { L10n.ready }
                 install()
                 icon()
             }
@@ -448,7 +461,7 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         image?.isTemplate = true
         item.button?.image = image
         item.button?.contentTintColor = take == nil ? nil : .systemRed
-        item.button?.toolTip = "\(L10n.appName) · \(message)"
+        item.button?.toolTip = "\(L10n.appName) · \(message())"
     }
     private func install() {
         keys.uninstall()
@@ -457,7 +470,8 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         installed = keys.install(down: { [weak self] in self?.start(manual: false) },
                                  up: { [weak self] in if self?.manual == false { self?.stop() } },
                                  cancel: { [weak self] in self?.stop(draft: true) },
-                                 history: { [weak self] in self?.openHistory() })
+                                 history: { [weak self] in self?.openHistory() },
+                                 capsLockEnabled: Settings.capsLockEnabled)
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         if !installed && take == nil && !paused && !quitting { install() }
@@ -469,44 +483,26 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             entry.state = checked ? .on : .off
             return entry
         }
-        _ = add(message, nil)
+        _ = add(message(), nil)
         _ = add(Hotkeys.label + (installed ? "" : " · \(L10n.off)"), nil)
         menu.addItem(.separator())
         _ = add(take == nil ? L10n.start : L10n.stop, #selector(toggle),
                 enabled: !paused && !finishing && store != nil && history?.busy == false)
         _ = add(L10n.history, #selector(openHistory), enabled: history != nil)
-        let sub = NSMenu()
-        for (code, name) in languages {
-            let option = sub.addItem(withTitle: name, action: #selector(choose(_:)), keyEquivalent: "")
-            option.target = self
-            option.representedObject = code
-            option.state = code == language ? .on : .off
-        }
-        let mode = language == "auto" ? L10n.automatic : language.uppercased()
-        let lang = add("\(L10n.dictationLanguage) · \(mode)", nil)
-        lang.submenu = sub
-        lang.isEnabled = take == nil
-        let uiMenu = NSMenu()
-        let selected = InterfaceLanguage.selection
-        for choice in InterfaceLanguage.allCases {
-            let option = uiMenu.addItem(withTitle: choice.title, action: #selector(chooseInterface(_:)), keyEquivalent: "")
-            option.target = self
-            option.representedObject = choice.rawValue
-            option.state = choice == selected ? .on : .off
-        }
-        let ui = add(L10n.interfaceLanguage, nil)
-        ui.submenu = uiMenu
-        ui.isEnabled = take == nil
+        let settings = add(L10n.settings, nil)
+        settings.submenu = settingsMenu()
+        settings.isEnabled = canConfigure
         _ = add(L10n.pause, #selector(togglePause), checked: paused)
         menu.addItem(.separator())
-        _ = add(L10n.permissions, #selector(permissions), enabled: take == nil)
+        _ = add(L10n.permissions, #selector(permissions), enabled: canConfigure)
         let status = SMAppService.mainApp.status
         let login = status == .requiresApproval ? L10n.approval : L10n.login
-        _ = add(login, #selector(toggleLogin), checked: status == .enabled)
+        _ = add(login, #selector(toggleLogin), enabled: canConfigure, checked: status == .enabled)
         menu.addItem(.separator())
         add(L10n.quit, #selector(quit)).keyEquivalent = "q"
     }
     @objc private func toggleLogin() {
+        guard canConfigure else { return }
         let service = SMAppService.mainApp
         do {
             switch service.status {
@@ -514,25 +510,39 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
             case .requiresApproval: SMAppService.openSystemSettingsLoginItems()
             default: try service.register()
             }
-        } catch { message = L10n.loginFailed; icon() }
+        } catch { message = { L10n.loginFailed }; icon() }
     }
-    @objc private func permissions() { Hotkeys.requestPermissions(); install() }
-    @objc private func choose(_ sender: NSMenuItem) {
-        guard let code = sender.representedObject as? String else { return }
-        language = code
-        history?.language = code
-        UserDefaults.standard.set(code, forKey: "language")
+    @objc private func permissions() {
+        guard canConfigure else { return }
+        Hotkeys.requestPermissions()
+        if canConfigure { install() }
     }
-    @objc private func chooseInterface(_ sender: NSMenuItem) {
-        guard let code = sender.representedObject as? String,
-              let choice = InterfaceLanguage(rawValue: code), choice != InterfaceLanguage.selection else { return }
-        InterfaceLanguage.selection = choice
-        guard choice.resolved != InterfaceLanguage.current else { return }
-        let alert = NSAlert()
-        alert.messageText = L10n.restart
-        alert.informativeText = L10n.unchanged
-        alert.addButton(withTitle: L10n.ok)
-        alert.runModal()
+    private func settingsMenu() -> NSMenu {
+        Settings.menu(target: self, action: #selector(chooseSetting(_:)))
+    }
+    @objc private func showSettings(_ sender: NSButton) {
+        guard canConfigure else { return }
+        settingsMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY), in: sender)
+    }
+    @objc private func chooseSetting(_ sender: NSMenuItem) {
+        // A global hotkey may have started a take while the menu was open.
+        guard canConfigure, let choice = sender.representedObject as? Settings.Choice else { return }
+        switch choice {
+        case .capsLock(let enabled):
+            guard enabled != Settings.capsLockEnabled else { return }
+            Settings.capsLockEnabled = enabled
+            install()
+        case .interface(let selection):
+            guard selection != InterfaceLanguage.selection else { return }
+            InterfaceLanguage.selection = selection
+            history?.refreshLanguage()
+            icon()
+        case .dictation(let code):
+            Settings.language = code
+        case .theme(let theme):
+            Settings.theme = theme
+            theme.apply()
+        }
     }
     @objc private func openHistory() { history?.show() }
     @objc private func togglePause() {
@@ -552,11 +562,11 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         self.manual = manual
         history?.recording = true
         target = Target()
-        let session = Take(store, language) { [weak self] text in
+        let session = Take(store, Settings.language.rawValue) { [weak self] text in
             self?.hud.label.stringValue = String(text.suffix(160))
         }
         take = session
-        message = L10n.dictating
+        message = { L10n.dictating }
         icon()
         hud.show()
         deadline = Date().addingTimeInterval(1800)
@@ -580,19 +590,19 @@ private final class Coordinator: NSObject, NSApplicationDelegate, NSMenuDelegate
         if draft { target = nil }
         guard !finishing else { return }
         finishing = true
-        message = L10n.finishing
+        message = { L10n.finishing }
         mic.stop()
         session.end(draft: draft) { [weak self] text, complete, saved in
             guard let self = self else { return }
             self.timer?.invalidate()
             self.timer = nil
             self.hud.hide()
-            if let reason = reason { self.message = reason }
-            else if !saved { self.message = L10n.saveFailed }
-            else if draft { self.message = L10n.draftSaved }
-            else if !complete { self.message = L10n.noResult }
-            else if text.utf16.count <= 8000, self.target?.insert(text) == true { self.message = L10n.inserted }
-            else { self.message = L10n.textSaved }
+            if let reason = reason { self.message = { reason } }
+            else if !saved { self.message = { L10n.saveFailed } }
+            else if draft { self.message = { L10n.draftSaved } }
+            else if !complete { self.message = { L10n.noResult } }
+            else if text.utf16.count <= 8000, self.target?.insert(text) == true { self.message = { L10n.inserted } }
+            else { self.message = { L10n.textSaved } }
             self.target = nil
             self.take = nil
             self.finishing = false

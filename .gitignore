@@ -47,3 +47,7 @@ __pycache__/
 .DS_Store
 /ui-language.txt
 /ui-language.txt.*
+
+/settings.txt
+/settings.txt.*
+*.sqlite3*

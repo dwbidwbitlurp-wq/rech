@@ -8,10 +8,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Rech {
-internal static class PaintKit {
-    public static Color Ink=Color.FromArgb(29,30,33), Tile=Color.FromArgb(41,43,47), Edge=Color.FromArgb(52,54,59),
-        Accent=Color.FromArgb(212,216,223), White=Color.FromArgb(230,232,237), Quiet=Color.FromArgb(159,164,174),
-        Orange=Color.FromArgb(227,177,142);
+internal static partial class PaintKit {
     public static Font Font(int px,bool semi=false) {return new Font(semi?"Segoe UI Semibold":"Segoe UI",px,FontStyle.Regular,GraphicsUnit.Pixel);}
     public static GraphicsPath Round(RectangleF r,float d) {
         var p=new GraphicsPath();d*=2;
@@ -27,7 +24,24 @@ internal static class PaintKit {
             fmt.Trimming=StringTrimming.EllipsisCharacter;g.DrawString(s,font,b,new RectangleF(x,y,w,h),fmt);
         }
     }
-    public static void Setup(Graphics g){g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;}
+    public static void Setup(Graphics g,bool layered=false){
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        // ClearType is only appropriate on opaque surfaces, not the alpha-blended strip.
+        g.TextRenderingHint=layered?TextRenderingHint.AntiAliasGridFit:TextRenderingHint.ClearTypeGridFit;
+    }
+    static readonly PointF[] gear=GearOutline();
+    static PointF[] GearOutline(){
+        PointF[] tooth={new PointF(-2,-6.2f),new PointF(-1.35f,-8.4f),new PointF(1.35f,-8.4f),new PointF(2,-6.2f)};
+        var points=new PointF[8*tooth.Length];
+        for(int i=0;i<8;i++){
+            double angle=i*Math.PI/4,c=Math.Cos(angle),s=Math.Sin(angle);
+            for(int j=0;j<tooth.Length;j++){
+                var t=tooth[j];
+                points[i*tooth.Length+j]=new PointF((float)(t.X*c-t.Y*s),(float)(t.X*s+t.Y*c));
+            }
+        }
+        return points;
+    }
     public static void Glyph(Graphics g,string icon,float x,float y, Color color, float scale=1){
         var state=g.Save();g.TranslateTransform(x,y);g.ScaleTransform(scale,scale);
         using(var p=new Pen(color,1.55f)) {
@@ -38,6 +52,7 @@ internal static class PaintKit {
             case "check":p.Width=1.95f;g.DrawLines(p,new PointF[]{new PointF(-5.3f,0),new PointF(-1.6f,3.8f),new PointF(5.5f,-3.9f)});break;
             case "back":g.DrawLine(p,-7,0,7,0);g.DrawLine(p,-7,0,-1,-6);g.DrawLine(p,-7,0,-1,6);break;
             case "more":g.DrawLine(p,-2,-4,2,0);g.DrawLine(p,-2,4,2,0);break;
+            case "settings":g.DrawPolygon(p,gear);g.DrawEllipse(p,-2.8f,-2.8f,5.6f,5.6f);break;
             case "search":g.DrawEllipse(p,-7,-7,11,11);g.DrawLine(p,3,3,7,7);break;
             case "copy":using(var q=Round(new RectangleF(-3,-3,10,11),2.1f))g.DrawPath(p,q);
                 g.DrawLine(p,-7,3,-7,-5);g.DrawArc(p,-7,-7,4,4,180,90);g.DrawLine(p,-5,-7,2,-7);g.DrawLine(p,2,-7,2,-6);break;
@@ -75,7 +90,7 @@ internal sealed class Strip : Form {
     float level;
     Rectangle working;
     readonly float zoom;
-    bool compact;
+    bool compact,noteWarning;
     string previous,caption;
     int cw,ch;
 
@@ -93,6 +108,11 @@ internal sealed class Strip : Form {
             if(k==3){Hide();Open();}
         };
     }
+    public void ApplyTheme(){
+        if(!Visible)return;
+        if(compact)Note(caption,noteWarning);
+        else if(active!=null)Live(active,"",true);
+    }
     public new void Hide(){EndAnimation();base.Hide();previous=caption=null;down=0;}
     int Hit(Point pt){return compact?3:0;}
     public bool OverButton(){return Visible && Hit(PointToClient(Cursor.Position))>0;}
@@ -100,15 +120,16 @@ internal sealed class Strip : Form {
     public void AnchorHere(){working=Screen.FromHandle(GetForegroundWindow()).WorkingArea;Array.Clear(bars,0,bars.Length);previous=null;lastFrame=0;level=0;down=0;}
     static void Bubble(Graphics g,int x,int y,int w,int h,int radius){
         for(int i=7;i>0;i-=2) PaintKit.Box(g,Color.FromArgb(14,0,0,0),x-i,y+2-i,w+2*i,h+2*i,radius+i);
-        PaintKit.Box(g,Color.FromArgb(255,24,25,28),x,y,w,h,radius);
-
+        PaintKit.Box(g,PaintKit.Overlay,x,y,w,h,radius);
+        if(Theme.Light)using(var pen=new Pen(PaintKit.Edge))
+            using(var path=PaintKit.Round(new RectangleF(x+.5f,y+.5f,w-1,h-1),radius-.5f))g.DrawPath(pen,path);
     }
     void Measure(string s){
         if(previous==s)return;
         previous=s;caption="";cw=ch=0;
         if(string.IsNullOrWhiteSpace(s))return;
         using(var probe=new Bitmap(1,1))using(var g=Graphics.FromImage(probe)){
-            PaintKit.Setup(g);
+            PaintKit.Setup(g,true);
             if(s.Length>220)s="… "+s.Substring(s.Length-220);
             s=s.Replace('\n',' ').Replace('\r',' ').Trim();
             int max=Cap-30;
@@ -123,6 +144,7 @@ internal sealed class Strip : Form {
     }
     Bitmap Canvas(int w,int h){width=w;height=h;return new Bitmap((int)Math.Ceiling(w*zoom),(int)Math.Ceiling(h*zoom),PixelFormat.Format32bppPArgb);}
     Bitmap surface;
+    bool layerLight;
     Graphics canvas;
     IntPtr mem,hDib,prior;
     [DllImport("gdi32")]static extern IntPtr CreateDIBSection(IntPtr dc,ref BInfo info,uint u,out IntPtr bits,IntPtr section,uint offset);
@@ -136,7 +158,9 @@ internal sealed class Strip : Form {
     void BaseLayer(string words,string label){
         compact=false;
         string next=label.Length!=0?label:Captions?words:"";
-        if(previous==next&&surface!=null)return;
+        // Both the caption and its background are cached between animation frames.
+        if(surface!=null&&previous==next&&layerLight==Theme.Light)return;
+        layerLight=Theme.Light;
         Measure(next);int w=ch==0?Pill:Math.Max(Pill,32+cw),h=ch==0?HeightBar:ch;
         width=2*Pad+w;height=2*Pad+h;
         int px=(int)Math.Ceiling(width*zoom),py=(int)Math.Ceiling(height*zoom);
@@ -146,14 +170,14 @@ internal sealed class Strip : Form {
             hDib=CreateDIBSection(mem,ref info,0,out data,IntPtr.Zero,0);
             if(hDib==IntPtr.Zero||mem==IntPtr.Zero||data==IntPtr.Zero){ReleaseSurface();throw new InvalidOperationException();}
             prior=SelectObject(mem,hDib);surface=new Bitmap(px,py,px*4,PixelFormat.Format32bppPArgb,data);
-            canvas=Graphics.FromImage(surface);canvas.ScaleTransform(zoom,zoom);PaintKit.Setup(canvas);
+            canvas=Graphics.FromImage(surface);canvas.ScaleTransform(zoom,zoom);PaintKit.Setup(canvas,true);
         }
+        bg.Color=PaintKit.Overlay;fg.Color=PaintKit.OverlayText;
         canvas.Clear(Color.Transparent);Bubble(canvas,Pad,Pad,w,h,Math.Min(18,h/2));
         if(ch!=0)using(var fmt=new StringFormat{LineAlignment=StringAlignment.Center})
-            canvas.DrawString(caption,text,Brushes.White,new RectangleF(Pad+47,Pad+.5f,w-59,h),fmt);
+            canvas.DrawString(caption,text,fg,new RectangleF(Pad+47,Pad+.5f,w-59,h),fmt);
     }
-    static readonly Color dark=Color.FromArgb(24,25,28);
-    readonly SolidBrush bg=new SolidBrush(dark),fg=new SolidBrush(Color.White);
+    readonly SolidBrush bg=new SolidBrush(PaintKit.Overlay),fg=new SolidBrush(PaintKit.OverlayText);
     // A fixed, symmetric envelope. The middle reacts first, the shoulders follow.
     // Coefficients depend on actual frame time, not the display refresh rate.
     void Wave(bool busy,int rms){
@@ -177,7 +201,8 @@ internal sealed class Strip : Form {
             float h=bw+17*zoom*taper*bars[k];
             float left=(float)Math.Round((x+i*(ch==0?5.4:5))*zoom-bw*.5f);
             float top=y*zoom-h*.5f;
-            int gray=(int)(175+72*(1-u*.78));fg.Color=Color.FromArgb(gray,gray+2,gray+5);
+            int gray=Theme.Light?(int)(32+64*u):(int)(175+72*(1-u*.78));
+            fg.Color=Theme.Light?Color.FromArgb(gray,gray+10,gray+25):Color.FromArgb(gray,gray+2,gray+5);
             if(h-bw>.08f)g.FillRectangle(fg,left,top+bw*.5f,bw,h-bw);
             g.FillEllipse(fg,left,top,bw,bw);
             if(h-bw>.08f)g.FillEllipse(fg,left,top+h-bw,bw,bw);
@@ -209,15 +234,15 @@ internal sealed class Strip : Form {
         if(UpdateLayeredWindow(Handle,IntPtr.Zero,ref pos,ref size,mem,ref origin,0,ref blend,2))Frames++;
     }
     public void Note(string message,bool warn){
-        EndAnimation();if(!Visible)AnchorHere();compact=true;down=0;previous=caption=null;
+        EndAnimation();if(!Visible)AnchorHere();compact=true;down=0;caption=message;noteWarning=warn;
         int w;
         using(var p=new Bitmap(1,1))using(var g=Graphics.FromImage(p))w=Math.Min(420,(int)Math.Ceiling(g.MeasureString(message,note).Width)+67);
         using(var bmp=Canvas(w+Pad*2,36+Pad*2)){
             using(var g=Graphics.FromImage(bmp)){
-                g.ScaleTransform(zoom,zoom);PaintKit.Setup(g);Bubble(g,Pad,Pad,w,36,18);
-                PaintKit.Glyph(g,warn?"wave":"check",Pad+19,Pad+18,Color.White,.8f);
-                PaintKit.String(g,message,note,Color.White,Pad+32,Pad+1,w-57,36);
-                PaintKit.Glyph(g,"more",Pad+w-16,Pad+18,Color.LightGray,.88f);
+                g.ScaleTransform(zoom,zoom);PaintKit.Setup(g,true);Bubble(g,Pad,Pad,w,36,18);
+                PaintKit.Glyph(g,warn?"wave":"check",Pad+19,Pad+18,PaintKit.OverlayText,.8f);
+                PaintKit.String(g,message,note,PaintKit.OverlayText,Pad+32,Pad+1,w-57,36);
+                PaintKit.Glyph(g,"more",Pad+w-16,Pad+18,PaintKit.OverlayHint,.88f);
             }
             Present(bmp);
         }

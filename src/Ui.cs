@@ -33,21 +33,21 @@ internal static class Ui {
     }
     public static void Save(string root,string code){
         if(code!=null && code!="ru" && code!="en")throw new ArgumentOutOfRangeException("code");
-        string path=Path.Combine(root,FileName);
-        if(code==null)File.Delete(path);
-        else {
-            // Replace the directory entry, never truncate a linked or existing file in place.
-            string temp=path+"."+Guid.NewGuid().ToString("N");
-            var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
-            try {
-                using(file){
-                    byte[] data=System.Text.Encoding.ASCII.GetBytes(code);
-                    file.Write(data,0,data.Length);
-                }
-                if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
-            }catch{File.Delete(temp);throw;}
-        }
+        WritePreference(Path.Combine(root,FileName),code);
         Apply(code);
+    }
+    // Publish a single change only after the new contents are safely on disk.
+    internal static void WritePreference(string path,string value){
+        if(value==null){File.Delete(path);return;}
+        string temp=path+"."+Guid.NewGuid().ToString("N");
+        var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        try {
+            using(file){
+                byte[] data=System.Text.Encoding.UTF8.GetBytes(value);
+                file.Write(data,0,data.Length);file.Flush(true);
+            }
+            if(File.Exists(path))File.Replace(temp,path,null);else File.Move(temp,path);
+        }catch{File.Delete(temp);throw;}
     }
     static string T(string ru,string en){return Russian?ru:en;}
     static CultureInfo Culture {get{return CultureInfo.GetCultureInfo(T("ru-RU","en-US"));}}
@@ -62,6 +62,14 @@ internal static class Ui {
     public static string App {get{return T("Речь","Rech");}}
     public static string StartupError {get{return T("Не удалось запустить диктовку. Проверьте доступ к локальному хранилищу и повторите запуск.","Could not start dictation. Check access to local storage and try again.");}}
     public static string HistoryTitle {get{return T("История","History");}}
+    public static string SettingsTitle {get{return T("Настройки","Settings");}}
+    public static string HoldKey {get{return T("Удерживать для диктовки","Hold to dictate");}}
+    public static string Appearance {get{return T("Тема","Theme");}}
+    public static string Light {get{return T("Светлая","Light");}}
+    public static string Dark {get{return T("Тёмная","Dark");}}
+    public static string SettingsBusy {get{return T("Настройки доступны после распознавания","Settings available after transcription");}}
+    public static string SettingsHint {get{return T("Изменения сохраняются автоматически","Changes are saved automatically");}}
+    public static string InterfaceLanguage(string code){return code==null?SystemLanguage:code=="ru"?"Русский":"English";}
     public static string Recognition {get{return T("Язык распознавания","Recognition language");}}
     public static string SpeechLanguage(string code){
         switch(code){

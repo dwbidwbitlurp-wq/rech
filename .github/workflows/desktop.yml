@@ -55,6 +55,7 @@ jobs:
       shell: cmd
       run: |
         call build.cmd || exit /b 1
+        call src\test\compile.cmd ShortcutTest || exit /b 1
         call src\test\compile.cmd Localization || exit /b 1
         call src\test\compile.cmd NativeTest || exit /b 1
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -64,3 +65,24 @@ jobs:
         if-no-files-found: error
         compression-level: 0
         retention-days: 5
+  linux:
+    if: inputs.platform == 'all' || inputs.platform == 'linux'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      with:
+        persist-credentials: false
+    - run: bash build-unix.sh
+    - name: Install package and exercise X11, GTK, audio, recovery and local ASR
+      run: |
+        set -euo pipefail
+        sudo apt-get -q update
+        sudo apt-get -qy install ./dist/*.deb xvfb xauth espeak-ng sox pulseaudio dbus-x11
+        (cd /usr/lib/rech && sha256sum -c models.sha256)
+        sha256sum dist/*.deb
+        espeak-ng -v en-us -s 150 -w en.wav 'Hello, this is a test of offline speech recognition.'
+        sox en.wav -r 16000 -b 16 -c 1 -t raw speech.pcm
+        cd linux
+        /usr/bin/python3 -m unittest -v test_store test_keys
+        dbus-run-session -- xvfb-run -a bash test_package.sh

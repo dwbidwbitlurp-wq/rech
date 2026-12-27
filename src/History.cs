@@ -18,14 +18,17 @@ internal sealed class Flat : Button {
     protected override void OnMouseEnter(EventArgs e){over=true;base.OnMouseEnter(e);Invalidate();}
     protected override void OnMouseLeave(EventArgs e){over=false;base.OnMouseLeave(e);Invalidate();}
     protected override void OnPaint(PaintEventArgs e){
-        var g=e.Graphics;g.Clear(Parent.BackColor);PaintKit.Setup(g);float s=Height/32f;
-        var fg=!Enabled?Color.FromArgb(95,95,101):Primary?PaintKit.Ink:Active?PaintKit.Accent:over||Text!=""?PaintKit.White:PaintKit.Quiet;
-        var bg=Enabled&&Primary?(over?Color.FromArgb(238,240,244):PaintKit.Accent):Active?Color.FromArgb(55,58,65):over?PaintKit.Tile:glyph=="retry"?PaintKit.Tile:Parent.BackColor;
-        if(over&&glyph=="bin")fg=PaintKit.Orange;
+        var g=e.Graphics;g.Clear(BackColor);PaintKit.Setup(g);float s=Height/32f;
+        var fg=!Enabled?PaintKit.Disabled:Primary?PaintKit.Ink:Active?PaintKit.Accent:over||Text!=""?PaintKit.White:PaintKit.Quiet;
+        var bg=glyph=="retry"?PaintKit.Tile:BackColor;
+        if(Enabled&&Primary)bg=over?PaintKit.PrimaryHover:PaintKit.Accent;
+        else if(Active)bg=PaintKit.Selected;
+        else if(Enabled&&over)bg=bg==PaintKit.Tile?PaintKit.Edge:PaintKit.Tile;
+        if(Enabled&&over&&glyph=="bin")fg=PaintKit.Orange;
         PaintKit.Box(g,bg,.5f,.5f,Width-1,Height-1,Height*.25f);
-        if(glyph!="")PaintKit.Glyph(g,glyph,Text==""?Width/2:20*s,Height/2,fg,s*.95f);
+        if(glyph!="")PaintKit.Glyph(g,glyph,Text==""?Width/2f:20*s,Height/2f,fg,s*.95f);
         if(Text!=""){float off=glyph==""?0:19*s;PaintKit.String(g,Text,Font,fg,off,-.5f,Width-off,Height,true);}
-        if(Focused&&ShowFocusCues)using(var pen=new Pen(PaintKit.White))using(var path=PaintKit.Round(new RectangleF(1,1,Width-3,Height-3),Height*.4f))g.DrawPath(pen,path);
+        if(Focused&&ShowFocusCues)using(var pen=new Pen(Primary?PaintKit.Ink:PaintKit.White))using(var path=PaintKit.Round(new RectangleF(1,1,Width-3,Height-3),Height*.4f))g.DrawPath(pen,path);
     }
 }
 internal sealed class History:Form {
@@ -35,9 +38,9 @@ internal sealed class History:Form {
     readonly Vault vault;
     readonly TextBox find=new TextBox(),body=new TextBox();
     readonly Timer reset=new Timer{Interval=1850};
-    readonly Flat all,drafts,search,back,copy,remove,retry,clear,minimize,close;
+    readonly Flat all,drafts,search,settings,back,copy,remove,retry,clear,minimize,close;
     readonly List<Entry> rows=new List<Entry>();
-    readonly ToolTip help=new ToolTip{InitialDelay=450,ReshowDelay=100};
+    readonly ToolTip help=new ToolTip{InitialDelay=450,ReshowDelay=100,OwnerDraw=true};
     readonly Font heading,regular,meta,small,button;
     readonly float z;
     const int W=454,H=484,TopY=110,Row=88,Page=4;
@@ -46,6 +49,7 @@ internal sealed class History:Form {
     string message="",activity="";
     public bool Confirming {get;private set;}
     public Action<Entry> OnRetry;
+    public Action OnSettings;
     public Func<bool> Busy;
     public string Id{get{return Current==null?null:Current.Id;}}
     Entry Current{get{return index<0||index>=rows.Count?null:rows[index];}}
@@ -58,9 +62,20 @@ internal sealed class History:Form {
     void LabelButton(Flat button,string hint,string text=""){
         button.Text=text;button.AccessibleName=hint;help.SetToolTip(button,hint);
     }
+    void ThemeBody(){
+        if(body.IsHandleCreated)SetWindowTheme(body.Handle,Theme.Light?"Explorer":"DarkMode_Explorer",null);
+    }
+    public void ApplyTheme(){
+        BackColor=body.BackColor=PaintKit.Ink;
+        ForeColor=find.ForeColor=body.ForeColor=PaintKit.White;
+        find.BackColor=clear.BackColor=PaintKit.Tile;
+        help.BackColor=PaintKit.Overlay;help.ForeColor=PaintKit.OverlayText;
+        ThemeBody();Invalidate(true);
+    }
     public void Translate(){
         Text=Ui.HistoryWindow;find.AccessibleName=Ui.SearchHint;body.AccessibleName=Ui.BodyHint;
         LabelButton(all,Ui.AllHint,Ui.All);LabelButton(drafts,Ui.DraftsHint,Ui.Drafts);
+        LabelButton(settings,Ui.Russian?"Настройки":"Settings");
         LabelButton(search,Ui.Search);LabelButton(minimize,Ui.Minimize);LabelButton(close,Ui.Close);
         LabelButton(back,Ui.Back);LabelButton(clear,Ui.CloseSearch);LabelButton(remove,Ui.DeleteHint);
         LabelButton(copy,Ui.CopyHint,Ui.Copy);LabelButton(retry,Ui.RetryHint,Ui.Retry);
@@ -70,25 +85,34 @@ internal sealed class History:Form {
         vault=v;SuspendLayout();DoubleBuffered=true;AutoScaleMode=AutoScaleMode.None;
         using(var g=Graphics.FromHwnd(IntPtr.Zero))z=Math.Max(.85f,Math.Min(g.DpiX/96,Math.Min((Screen.FromPoint(Cursor.Position).WorkingArea.Height-20f)/H,(Screen.FromPoint(Cursor.Position).WorkingArea.Width-20f)/W)));
         regular=Face(15);heading=Face(22,true);meta=Face(13);small=Face(13,true);button=Face(14,true);
-        Icon=icon;Font=regular;BackColor=PaintKit.Ink;ForeColor=PaintKit.White;
+        Icon=icon;Font=regular;
         KeyPreview=true;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.None;
         ClientSize=new Size(U(W),U(H));MaximizeBox=false;
         using(var path=PaintKit.Round(new RectangleF(0,0,Width,Height),U(13)))Region=new Region(path);
         all=Btn(21,62,60,32,"",delegate{Filter(false);});
         drafts=Btn(87,62,110,32,"",delegate{Filter(true);});
-        search=Btn(321,14,32,32,"search",delegate{Search(!searching);});
+        search=Btn(284,14,32,32,"search",delegate{Search(!searching);});
+        settings=Btn(321,14,32,32,"settings",delegate{if(OnSettings!=null)OnSettings();});
+        settings.Enter+=delegate{if(keyboard){keyboard=false;Invalidate();}};
         minimize=Btn(367,14,32,32,"min",delegate{WindowState=FormWindowState.Minimized;});
         close=Btn(404,14,32,32,"cross",delegate{Close();});
         back=Btn(14,14,32,32,"back",delegate{Detail(false);});
-        clear=Btn(395,63,30,30,"cross",delegate{Search(false);});clear.BackColor=PaintKit.Tile;
+        clear=Btn(395,63,30,30,"cross",delegate{Search(false);});
         copy=Btn(287,421,145,38,"copy",delegate{CopyBody(false);});copy.Primary=true;
         remove=Btn(15,421,38,38,"bin",delegate{Remove();});
         retry=Btn(85,421,191,38,"retry",delegate{if(Current!=null&&!IsBusy())OnRetry(Current);});
-        find.BorderStyle=BorderStyle.None;find.BackColor=PaintKit.Tile;find.ForeColor=PaintKit.White;find.Bounds=Rect(54,67,334,23);Controls.Add(find);
+        find.BorderStyle=BorderStyle.None;find.Bounds=Rect(54,67,334,23);Controls.Add(find);
         find.TextChanged+=delegate{Reload(null);};
-        body.Font=Face(16);body.ForeColor=PaintKit.White;body.Multiline=true;body.ReadOnly=true;body.BorderStyle=BorderStyle.None;body.BackColor=BackColor;
+        body.Font=Face(16);body.Multiline=true;body.ReadOnly=true;body.BorderStyle=BorderStyle.None;
         body.Bounds=Rect(24,105,406,251);body.HideSelection=false;Controls.Add(body);
-        body.HandleCreated+=delegate{SetWindowTheme(body.Handle,"DarkMode_Explorer",null);};
+        body.HandleCreated+=delegate{ThemeBody();};
+        help.Draw+=delegate(object sender,DrawToolTipEventArgs e){
+            e.DrawBackground();
+            using(var pen=new Pen(PaintKit.Border))e.Graphics.DrawRectangle(pen,0,0,e.Bounds.Width-1,e.Bounds.Height-1);
+            TextRenderer.DrawText(e.Graphics,e.ToolTipText,e.Font,e.Bounds,PaintKit.OverlayText,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+        };
+        ApplyTheme();
         reset.Tick+=delegate{message="";reset.Stop();Invalidate();};
         MouseWheel+=delegate(object o,MouseEventArgs e){if(!details){hover=-1;MoveList(scroll-Math.Sign(e.Delta)*Math.Max(1,Math.Abs(e.Delta)/120));}};
         MouseMove+=delegate(object o,MouseEventArgs e){int i=Hit(e);bool c=CopyHit(i,e);
@@ -129,10 +153,10 @@ internal sealed class History:Form {
     void Draw(Graphics g,string value,Font face,Color color,int x,int y,int w,int h,bool center=false){PaintKit.String(g,value,face,color,U(x),U(y),U(w),U(h),center);}
     protected override void OnPaint(PaintEventArgs e){
         base.OnPaint(e);var g=e.Graphics;PaintKit.Setup(g);
-        using(var p=new Pen(Color.FromArgb(63,65,70),1.2f))using(var path=PaintKit.Round(new RectangleF(0,0,Width-1,Height-1),U(13)))g.DrawPath(p,path);
+        using(var p=new Pen(PaintKit.Border,1.2f))using(var path=PaintKit.Round(new RectangleF(0,0,Width-1,Height-1),U(13)))g.DrawPath(p,path);
         var item=Current;string info=message.Length>0?message:activity;
         if(details&&item!=null){
-            Draw(g,Ui.When(item.Time),heading,PaintKit.White,55,11,285,38);
+            Draw(g,Ui.When(item.Time),heading,PaintKit.White,55,11,258,38);
             string metaLine=Status(item);string duration=Duration(item);if(duration!="")metaLine+=(metaLine==""?"":"    ·    ")+duration;
             if(metaLine!="")Draw(g,metaLine,meta,Draft(item)?PaintKit.Orange:PaintKit.Quiet,24,55,400,24);
             if(info==""&&item.HasAudio)info=Ui.AudioUntil(item.Time.AddHours(72));
@@ -161,7 +185,7 @@ internal sealed class History:Form {
             if(hover==i&&copyHover)PaintKit.Box(g,PaintKit.Edge,U(391),U(y+27),U(36),U(36),U(18));
             PaintKit.Glyph(g,text?"copy":"more",U(409),U(y+45),hilite?PaintKit.Accent:PaintKit.Quiet,z);
         }
-        if(rows.Count>Page){int len=Math.Max(22,Page*Row*Page/rows.Count);PaintKit.Box(g,PaintKit.Edge,U(W-8),U(TopY+(Page*Row-len)*scroll/(rows.Count-Page)),U(3),U(len),U(1));}
+        if(rows.Count>Page){int len=Math.Max(22,Page*Row*Page/rows.Count);PaintKit.Box(g,Theme.Light?PaintKit.Disabled:PaintKit.Edge,U(W-8),U(TopY+(Page*Row-len)*scroll/(rows.Count-Page)),U(3),U(len),U(1));}
         if(info!=""){
             int tw=Math.Min(W-24,(int)(g.MeasureString(info,small).Width/z)+30);
             PaintKit.Box(g,PaintKit.Edge,U((W-tw)/2),U(H-50),U(tw),U(35),U(17));
@@ -181,6 +205,7 @@ internal sealed class History:Form {
     public void OpenResult(string id){FocusId(id);Detail(true);}
     void Bind(){
         var r=Current;bool v=details&&r!=null;
+        settings.Enabled=!busy;
         back.Visible=copy.Visible=body.Visible=remove.Visible=v;retry.Visible=v&&r.HasAudio;
         all.Visible=drafts.Visible=!v&&!searching;search.Visible=!v;clear.Visible=find.Visible=!v&&searching;
         all.Active=!isDrafts;drafts.Active=isDrafts;all.Invalidate();drafts.Invalidate();
@@ -204,6 +229,9 @@ internal sealed class History:Form {
     void Remove(){
         var r=Current;if(r==null||IsBusy())return;
         using(var prompt=new Form{Text=Ui.DeleteTitle,BackColor=PaintKit.Ink,ForeColor=PaintKit.White,FormBorderStyle=FormBorderStyle.None,ShowInTaskbar=false,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(U(360),U(142))}){
+            prompt.Paint+=delegate(object sender,PaintEventArgs e){
+                using(var pen=new Pen(PaintKit.Border))e.Graphics.DrawRectangle(pen,0,0,prompt.ClientSize.Width-1,prompt.ClientSize.Height-1);
+            };
             prompt.Controls.Add(new Label{Bounds=Rect(21,19,320,58),ForeColor=PaintKit.White,Font=regular,Text=Ui.DeletePrompt});
             var no=new Flat(Ui.Cancel,"",delegate{prompt.DialogResult=DialogResult.Cancel;}){Bounds=Rect(108,85,104,38),Font=button,Active=true};
             prompt.Controls.Add(no);prompt.CancelButton=no;prompt.AcceptButton=no;

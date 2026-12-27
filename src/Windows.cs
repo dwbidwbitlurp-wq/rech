@@ -19,7 +19,7 @@ internal sealed class Hotkeys : IDisposable {
     [DllImport("user32")] static extern short GetAsyncKeyState(int key);
     public static bool Held(int k){return (GetAsyncKeyState(k)&0x8000)!=0;}
     public static bool Modified(){return Held(16)||Held(17)||Held(18)||Held(91)||Held(92);}
-    public const int Press=1,Release=2,Cancel=3,History=4;
+    public const int Press=ShortcutState.Press,Release=ShortcutState.Release,Cancel=ShortcutState.Cancel,History=ShortcutState.History;
     readonly Action<int> post;
     readonly Proc callback;
     readonly Thread thread;
@@ -46,61 +46,32 @@ internal sealed class Hotkeys : IDisposable {
     void Tap(){if(!ToggleCaps())post(TapFailed);}
 
     System.Windows.Forms.Timer arm;
-    public volatile bool Down;
-    bool started;
-    void Arm(){
-        arm.Stop();
-        if(!captured || history || !Down || Paused || started)return;
-        started=true;post(Press);
-    }
-    bool captured,escape,history,pass;
-    public volatile bool Active, Paused;
-    public volatile bool ChangedTarget;
-    public volatile int Stroke;
+    readonly ShortcutState keys;
+    public int Shortcut {get{return keys.Shortcut;}set{keys.Shortcut=value;}}
+    public bool Down {get{return keys.Down;}}
+    public int Stroke {get{return keys.Stroke;}}
+    public bool Active {get{return keys.Active;}set{keys.Active=value;}}
+    public bool Paused {get{return keys.Paused;}set{keys.Paused=value;}}
+    public bool ChangedTarget {get{return keys.ChangedTarget;}set{keys.ChangedTarget=value;}}
     public Hotkeys(Action<int> postEvent) {
         post=postEvent;callback=OnKey;
+        keys=new ShortcutState(Held,post,delegate(bool enable){arm.Enabled=enable;},Tap);
         thread=new Thread(Loop);thread.IsBackground=true;thread.SetApartmentState(ApartmentState.STA);thread.Start();ready.WaitOne();
         if(hook==IntPtr.Zero) throw new InvalidOperationException(Ui.CapsBindError);
     }
     void Loop() {
         threadId=GetCurrentThreadId();
-        arm=new System.Windows.Forms.Timer{Interval=Delay};arm.Tick+=delegate{Arm();};
+        arm=new System.Windows.Forms.Timer{Interval=Delay};arm.Tick+=delegate{keys.Arm();};
         hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
         ready.Set();
         if(hook==IntPtr.Zero)return;
-        try {Application.Run();} finally {Down=false;arm.Dispose();UnhookWindowsHookEx(hook);}
+        try {Application.Run();} finally {keys.Down=false;arm.Dispose();UnhookWindowsHookEx(hook);}
     }
     IntPtr OnKey(int code,IntPtr w,IntPtr l) {
         if(code>=0 && (Marshal.ReadInt32(l,8)&16)==0) {
             int k=Marshal.ReadInt32(l);
             bool up=(w.ToInt32()==0x101||w.ToInt32()==0x105);
-            if(k==20) {
-                if(up) {
-                    pass=false;
-                    if(captured) {
-                        arm.Stop();
-                        bool tap=Down && !started && !history && !Paused && !Modified();
-                        Down=false;captured=false;
-                        if(started)post(Release);else if(tap)Tap();
-                        started=false;
-                        return (IntPtr)1;
-                    }
-                } else if(captured) return (IntPtr)1;
-                else if(!pass) {
-                    // Shift+Caps Lock and OS shortcuts remain native.
-                    if(Held(16)||Held(18)||Held(91)||Held(92)||Paused)pass=true;
-                    else {
-                        captured=true;history=Held(17);started=false;
-                        if(history)post(History);else{unchecked{Stroke++;} Down=true;arm.Start();}
-                        return (IntPtr)1;
-                    }
-                }
-            } else if(k==27 && (escape || ((Active||Down) && !up))) {
-                if(!escape && !up){Down=false;arm.Stop();post(Cancel);}
-                escape=!up;return (IntPtr)1;
-            } else if(Active && !up && (k==9 || k==13 || k==18 || k==91 || k==92 || k==164 || k==165)){
-                ChangedTarget=true;
-            }
+            if(keys.Key(k,up))return (IntPtr)1;
         }
         return CallNextHookEx(hook,code,w,l);
     }

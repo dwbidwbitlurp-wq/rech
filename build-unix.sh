@@ -53,6 +53,8 @@ case "$(uname -s)-$(uname -m)" in
     install -m755 linux/rech "$deb/usr/bin/"
     install -m644 linux/rech.desktop "$deb/usr/share/applications/"
     install -m644 docs/icon.png "$deb/usr/share/pixmaps/rech.png"
+    find "$deb" -type d -exec chmod 755 {} +
+    chmod 644 "$dest"/models/*
     dpkg-deb -Zgzip --root-owner-group --build "$deb" "dist/Rech-$version-linux-amd64.deb"
     ;;
   *) echo 'Unsupported platform' >&2; exit 1 ;;

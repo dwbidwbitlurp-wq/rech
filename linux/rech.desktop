@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rech
+Name[ru]=Речь
+Comment=Offline dictation
+Comment[ru]=Локальная диктовка
+Exec=/usr/bin/rech
+Icon=rech
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+StartupNotify=false
