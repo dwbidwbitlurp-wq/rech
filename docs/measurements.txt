@@ -1,0 +1,25 @@
+# Memory in decimal MB. Converted from the original working set readings, rounded to one decimal.
+dictation: n=191 medianWS=110.8 maxWS=125.8 medianPrivate=99.0 maxWorkerWS=83.4
+flush: n=2 medianWS=118.4 maxWS=118.4 medianPrivate=105.0 maxWorkerWS=74.6
+clip=11.82s firstPartial=976ms flush=86ms offscreenFPS=63.8 vault=385532 bytes
+post: n=25 medianWS=43.3 maxWS=43.6 medianPrivate=31.7 maxWorkerWS=0.0
+retry: n=8 medianWS=117.5 maxWS=127.4 medianPrivate=103.3 maxWorkerWS=84.0
+retry=462ms
+history: n=25 medianWS=46.1 maxWS=46.5 medianPrivate=32.3 maxWorkerWS=0.0
+after: n=25 medianWS=45.8 maxWS=46.3 medianPrivate=32.0 maxWorkerWS=0.0
+dictation: n=192 medianWS=110.9 maxWS=125.7 medianPrivate=99.1 maxWorkerWS=82.6
+flush: n=2 medianWS=113.0 maxWS=113.0 medianPrivate=102.0 maxWorkerWS=69.2
+clip=11.82s firstPartial=962ms flush=77ms offscreenFPS=64.3 vault=385532 bytes
+post: n=25 medianWS=43.2 maxWS=43.8 medianPrivate=31.5 maxWorkerWS=0.0
+retry: n=9 medianWS=117.8 maxWS=139.3 medianPrivate=102.9 maxWorkerWS=95.8
+retry=524ms
+history: n=25 medianWS=46.5 maxWS=47.1 medianPrivate=32.6 maxWorkerWS=0.0
+after: n=25 medianWS=46.5 maxWS=47.0 medianPrivate=32.6 maxWorkerWS=0.0
+dictation: n=191 medianWS=109.6 maxWS=123.8 medianPrivate=97.5 maxWorkerWS=81.5
+flush: n=2 medianWS=110.3 maxWS=110.3 medianPrivate=95.9 maxWorkerWS=66.6
+clip=11.82s firstPartial=959ms flush=77ms offscreenFPS=63.8 vault=385532 bytes
+post: n=25 medianWS=43.2 maxWS=43.8 medianPrivate=31.6 maxWorkerWS=0.0
+retry: n=8 medianWS=112.7 maxWS=129.9 medianPrivate=98.1 maxWorkerWS=86.0
+retry=452ms
+history: n=25 medianWS=46.3 maxWS=46.5 medianPrivate=32.5 maxWorkerWS=0.0
+after: n=25 medianWS=46.0 maxWS=46.5 medianPrivate=32.3 maxWorkerWS=0.0
