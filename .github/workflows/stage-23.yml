@@ -1,0 +1,46 @@
+name: Stage verified 2.3.0 packages
+on: workflow_dispatch
+permissions: {}
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/main' && github.repository == 'dwbidwbitlurp-wq/rech'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check artifacts against local SHA256SUMS and upload only missing draft files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=dwbidwbitlurp-wq/rech
+          release="repos/$repo/releases/499563005"
+          check_draft() {
+            gh api "$release" | jq -e '.draft and .tag_name == "v2.3.0"' >/dev/null
+          }
+          check_draft
+          # No checkout, secret files, user-supplied paths, or executing any artifact.
+          while read -r id sum file; do
+            gh api "repos/$repo/actions/artifacts/$id/zip" > bundle.zip
+            unzip -p bundle.zip "$file" > "$file"
+            echo "$sum  $file" | sha256sum -c -
+            check_draft
+            asset=$(gh api "$release/assets" | jq -c --arg n "$file" '.[] | select(.name==$n)')
+            if [[ -n $asset ]]; then
+              if [[ $(jq -r .state <<< "$asset") == uploaded ]]; then
+                test "$(jq -r .digest <<< "$asset")" = "sha256:$sum"
+                continue
+              fi
+              test "$(jq -r .state <<< "$asset")" = starter
+              gh api -X DELETE "repos/$repo/releases/assets/$(jq -r .id <<< "$asset")"
+            fi
+            gh release upload v2.3.0 "$file" -R "$repo"
+            gh api "$release/assets" | jq -e --arg n "$file" --arg d "sha256:$sum" 'any(.[]; .name==$n and .state=="uploaded" and .digest==$d)'
+          done <<'ASSETS'
+          17976918119 62651b8f19fafb43c437ba813b2a419629b5bddec4352c230340a0f2256645b0 Rech-2.3.0-linux-amd64.deb
+          17976509803 511a3d047d39480170974d8f39c08166c6afec1c1ac7b0bf5176f9ff50a92655 Rech-2.3.0-macos-arm64.zip
+          17977177839 58c3511f92932d5df075358f5b88d60147d9bc1964f213c8b76f7f9f2372d621 Rech-2.3.0-macos-x86_64.zip
+          17976784887 2cc5d7bbcd08ab34d6764627d7dc60a25e81f333b6574ce2adbc21fa8617c294 Rech-2.3.0-win-x64.zip
+          ASSETS
